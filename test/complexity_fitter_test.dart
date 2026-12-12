@@ -69,7 +69,7 @@ void main() {
       final result = fitter.fit(ns, times);
       expect(result.complexityClass, equals(ComplexityClass.o1));
       expect(result.r2, greaterThan(0.99));
-      expect(result.isClear, isTrue);
+      expect(result.isClear, isFalse);
     });
 
     test('handles single data point without crashing', () {

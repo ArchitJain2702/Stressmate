@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../core/providers/app_state.dart';
-import '../core/services/brute_force_comparator.dart';
+import '../core/models/brute_force_result.dart';
 
 class DiagnosticsPanel extends ConsumerStatefulWidget {
   const DiagnosticsPanel({super.key});
@@ -44,7 +44,9 @@ class _DiagnosticsPanelState extends ConsumerState<DiagnosticsPanel>
               labelColor: Colors.white,
               unselectedLabelColor: Colors.white38,
               labelStyle: const TextStyle(
-                  fontSize: 13, fontWeight: FontWeight.w600),
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
               tabs: const [
                 Tab(text: 'Static Scan'),
                 Tab(text: 'Complexity'),
@@ -115,7 +117,9 @@ class _StaticScanTab extends ConsumerWidget {
                 children: [
                   Icon(
                     isHigh ? Icons.error_outline : Icons.warning_amber_outlined,
-                    color: isHigh ? Colors.red.shade300 : Colors.orange.shade300,
+                    color: isHigh
+                        ? Colors.red.shade300
+                        : Colors.orange.shade300,
                     size: 16,
                   ),
                   const SizedBox(width: 6),
@@ -123,12 +127,16 @@ class _StaticScanTab extends ConsumerWidget {
                     child: Text(
                       '${f.ruleId} — ${f.patternName}',
                       style: const TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 14),
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                      ),
                     ),
                   ),
                   Container(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 6, vertical: 2),
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
                     decoration: BoxDecoration(
                       color: isHigh
                           ? Colors.red.withOpacity(0.2)
@@ -138,7 +146,9 @@ class _StaticScanTab extends ConsumerWidget {
                     child: Text(
                       f.severity,
                       style: TextStyle(
-                        color: isHigh ? Colors.red.shade300 : Colors.orange.shade300,
+                        color: isHigh
+                            ? Colors.red.shade300
+                            : Colors.orange.shade300,
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
                       ),
@@ -260,7 +270,9 @@ class _ComplexityTab extends ConsumerWidget {
                 Text(
                   'Detected: ${fitResult.complexityClass.label}',
                   style: const TextStyle(
-                      fontSize: 15, fontWeight: FontWeight.bold),
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Text(
@@ -284,14 +296,10 @@ class _ComplexityTab extends ConsumerWidget {
                 backgroundColor: const Color(0xFF1A1A1A),
                 gridData: FlGridData(
                   show: true,
-                  getDrawingHorizontalLine: (_) => FlLine(
-                    color: Colors.white12,
-                    strokeWidth: 1,
-                  ),
-                  getDrawingVerticalLine: (_) => FlLine(
-                    color: Colors.white12,
-                    strokeWidth: 1,
-                  ),
+                  getDrawingHorizontalLine: (_) =>
+                      FlLine(color: Colors.white12, strokeWidth: 1),
+                  getDrawingVerticalLine: (_) =>
+                      FlLine(color: Colors.white12, strokeWidth: 1),
                 ),
                 borderData: FlBorderData(
                   show: true,
@@ -309,7 +317,9 @@ class _ComplexityTab extends ConsumerWidget {
                       getTitlesWidget: (value, meta) => Text(
                         value.toInt().toString(),
                         style: const TextStyle(
-                            color: Colors.white38, fontSize: 10),
+                          color: Colors.white38,
+                          fontSize: 10,
+                        ),
                       ),
                     ),
                   ),
@@ -324,7 +334,9 @@ class _ComplexityTab extends ConsumerWidget {
                       getTitlesWidget: (value, meta) => Text(
                         _formatN(value.toInt()),
                         style: const TextStyle(
-                            color: Colors.white38, fontSize: 10),
+                          color: Colors.white38,
+                          fontSize: 10,
+                        ),
                       ),
                     ),
                   ),
@@ -349,11 +361,11 @@ class _ComplexityTab extends ConsumerWidget {
                       show: true,
                       getDotPainter: (spot, __, ___, ____) =>
                           FlDotCirclePainter(
-                        radius: 4,
-                        color: const Color(0xFF6C8EBF),
-                        strokeWidth: 1.5,
-                        strokeColor: Colors.white,
-                      ),
+                            radius: 4,
+                            color: const Color(0xFF6C8EBF),
+                            strokeWidth: 1.5,
+                            strokeColor: Colors.white,
+                          ),
                     ),
                     belowBarData: BarAreaData(
                       show: true,
@@ -409,8 +421,10 @@ class _BruteForceTab extends ConsumerWidget {
           children: [
             CircularProgressIndicator(),
             SizedBox(height: 12),
-            Text('Running brute force comparison...',
-                style: TextStyle(color: Colors.white54)),
+            Text(
+              'Running brute force comparison...',
+              style: TextStyle(color: Colors.white54),
+            ),
           ],
         ),
       );
@@ -425,24 +439,43 @@ class _BruteForceTab extends ConsumerWidget {
       );
     }
 
+    if (bfResult.errorMessage != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(
+            'Comparison incomplete after ${bfResult.roundsCompleted} round(s): ${bfResult.errorMessage}',
+            style: const TextStyle(color: Colors.orangeAccent),
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+    }
+
     if (!bfResult.hasMismatches) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.check_circle_outline,
-                color: Color(0xFF4CAF50), size: 48),
+            const Icon(
+              Icons.check_circle_outline,
+              color: Color(0xFF4CAF50),
+              size: 48,
+            ),
             const SizedBox(height: 12),
             Text(
               'No mismatches in ${bfResult.roundsCompleted} rounds!',
               style: const TextStyle(
-                  color: Color(0xFF4CAF50),
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold),
+                color: Color(0xFF4CAF50),
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+              ),
             ),
             const SizedBox(height: 4),
-            const Text('Outputs match for all test cases.',
-                style: TextStyle(color: Colors.white54)),
+            const Text(
+              'Outputs match for all test cases.',
+              style: TextStyle(color: Colors.white54),
+            ),
           ],
         ),
       );
@@ -462,9 +495,10 @@ class _BruteForceTab extends ConsumerWidget {
           child: Text(
             '⚠️  ${bfResult.mismatches.length} mismatch(es) found in ${bfResult.roundsCompleted} rounds',
             style: const TextStyle(
-                color: Color(0xFFFF9800),
-                fontWeight: FontWeight.bold,
-                fontSize: 14),
+              color: Color(0xFFFF9800),
+              fontWeight: FontWeight.bold,
+              fontSize: 14,
+            ),
           ),
         ),
         for (final mismatch in bfResult.mismatches)
@@ -502,30 +536,42 @@ class _MismatchCardState extends State<_MismatchCard> {
             padding: const EdgeInsets.all(10),
             child: Row(
               children: [
-                const Icon(Icons.bug_report_outlined,
-                    color: Color(0xFFFF9800), size: 16),
+                const Icon(
+                  Icons.bug_report_outlined,
+                  color: Color(0xFFFF9800),
+                  size: 16,
+                ),
                 const SizedBox(width: 6),
                 Text(
                   'Round #${m.roundNumber}',
                   style: const TextStyle(
-                      fontWeight: FontWeight.bold, fontSize: 14),
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                  ),
                 ),
                 const Spacer(),
                 TextButton(
-                  onPressed: () =>
-                      setState(() => _showInput = !_showInput),
-                  child: Text(_showInput ? 'Hide Input' : 'Show Input',
-                      style: const TextStyle(fontSize: 12)),
+                  onPressed: () => setState(() => _showInput = !_showInput),
+                  child: Text(
+                    _showInput ? 'Hide Input' : 'Show Input',
+                    style: const TextStyle(fontSize: 12),
+                  ),
                 ),
               ],
             ),
           ),
           if (_showInput)
             _CodeBlock(label: 'Input', code: m.input, color: Colors.white70),
-          _CodeBlock(label: 'Optimized Output', code: m.outputA,
-              color: const Color(0xFFF44336)),
-          _CodeBlock(label: 'Brute Output', code: m.outputB,
-              color: const Color(0xFF4CAF50)),
+          _CodeBlock(
+            label: 'Optimized Output',
+            code: m.outputA,
+            color: const Color(0xFFF44336),
+          ),
+          _CodeBlock(
+            label: 'Brute Output',
+            code: m.outputB,
+            color: const Color(0xFF4CAF50),
+          ),
         ],
       ),
     );
@@ -533,8 +579,11 @@ class _MismatchCardState extends State<_MismatchCard> {
 }
 
 class _CodeBlock extends StatelessWidget {
-  const _CodeBlock(
-      {required this.label, required this.code, required this.color});
+  const _CodeBlock({
+    required this.label,
+    required this.code,
+    required this.color,
+  });
   final String label;
   final String code;
   final Color color;
@@ -546,11 +595,14 @@ class _CodeBlock extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label,
-              style: TextStyle(
-                  color: color,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600)),
+          Text(
+            label,
+            style: TextStyle(
+              color: color,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
           const SizedBox(height: 4),
           Container(
             width: double.infinity,
@@ -564,7 +616,9 @@ class _CodeBlock extends StatelessWidget {
                   ? '${code.trim().substring(0, 500)}…'
                   : code.trim(),
               style: GoogleFonts.jetBrainsMono(
-                  fontSize: 11, color: Colors.white70),
+                fontSize: 11,
+                color: Colors.white70,
+              ),
             ),
           ),
         ],

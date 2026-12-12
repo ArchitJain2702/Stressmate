@@ -1,6 +1,7 @@
 // No math needed
 
 import 'constraint_parser.dart';
+import 'cpp_source_utils.dart';
 
 class ScanFinding {
   final String ruleId, patternName, whyItSlow, fix;
@@ -17,11 +18,25 @@ class ScanFinding {
 class CodeScanner {
   List<ScanFinding> scan(String code, Map<String, VariableInfo> constraints) {
     final rules = [
-      _SC01(), _SC02(), _SC03(), _SC04(), _SC05(), _SC06(), _SC07(), _SC08(),
-      _SC09(), _SC10(), _SC11(), _SC12(), _SC13(), _SC14(), _SC15(), _SC16()
+      _SC01(),
+      _SC02(),
+      _SC03(),
+      _SC04(),
+      _SC05(),
+      _SC06(),
+      _SC07(),
+      _SC08(),
+      _SC09(),
+      _SC10(),
+      _SC11(),
+      _SC12(),
+      _SC13(),
+      _SC14(),
+      _SC15(),
+      _SC16(),
     ];
     return rules
-        .map((r) => r.detect(code, constraints))
+        .map((r) => r.detect(stripCppComments(code), constraints))
         .whereType<ScanFinding>()
         .toList();
   }
@@ -33,7 +48,8 @@ abstract class _ScannerRule {
 
 class _SC01 extends _ScannerRule {
   bool _isRecursive(String code, String fnName) =>
-      code.indexOf('$fnName(', code.indexOf('$fnName(') + fnName.length + 1) > 0;
+      code.indexOf('$fnName(', code.indexOf('$fnName(') + fnName.length + 1) >
+      0;
 
   @override
   ScanFinding? detect(String code, Map<String, VariableInfo> constraints) {
@@ -64,9 +80,11 @@ class _SC02 extends _ScannerRule {
       return const ScanFinding(
         ruleId: 'SC-02',
         patternName: 'unordered_map usage',
-        severity: 'HIGH',
-        whyItSlow: 'Hash collision attack degrades to O(n) per lookup',
-        fix: 'Use map<> or add splitmix64 custom hash struct',
+        severity: 'LOW',
+        whyItSlow:
+            'Hash tables have worst-case collision behavior; this is input and hash dependent, not an automatic performance bug.',
+        fix:
+            'Keep unordered containers unless inputs are adversarial; consider a hardened hash only when the threat model warrants it.',
       );
     }
     return null;
@@ -76,7 +94,10 @@ class _SC02 extends _ScannerRule {
 class _SC03 extends _ScannerRule {
   @override
   ScanFinding? detect(String code, Map<String, VariableInfo> constraints) {
-    final r = RegExp(r'\bvector\s*<.*>\s+\w+\b(?![\s\S]{0,5}[&*])', multiLine: true);
+    final r = RegExp(
+      r'\b\w+\s*\([^;{}]*\bvector\s*<[^;{}]*>\s+\w+\s*(?=[,)])',
+      multiLine: true,
+    );
     if (r.hasMatch(code)) {
       return const ScanFinding(
         ruleId: 'SC-03',
@@ -94,8 +115,7 @@ class _SC04 extends _ScannerRule {
   @override
   ScanFinding? detect(String code, Map<String, VariableInfo> constraints) {
     if (RegExp(r'\bpow\s*\(').hasMatch(code) &&
-        !code.contains('sqrt(') &&
-        !code.contains('#include<cmath>')) {
+        !RegExp(r'#\s*include\s*<cmath>').hasMatch(code)) {
       return const ScanFinding(
         ruleId: 'SC-04',
         patternName: 'pow() on integers',
@@ -111,15 +131,24 @@ class _SC04 extends _ScannerRule {
 class _SC05 extends _ScannerRule {
   @override
   ScanFinding? detect(String code, Map<String, VariableInfo> constraints) {
-    final nested = RegExp(r'for[^{]+\{[^}]*for[^{]+\{[^}]*swap', dotAll: true).hasMatch(code);
-    final kw = code.contains('bubble_sort') || code.contains('bubbleSort') || code.contains('insertion_sort');
+    final kw =
+        code.contains('bubble_sort') ||
+        code.contains('bubbleSort') ||
+        code.contains('insertion_sort');
+    final nestedSwap = RegExp(
+      r'for\s*\([^)]*\)\s*\{[^{}]*for\s*\([^)]*\)\s*\{[^{}]*swap\s*\(',
+      dotAll: true,
+    ).hasMatch(code);
+    final nested = kw || nestedSwap;
     if (nested || kw) {
-      return const ScanFinding(
+      return ScanFinding(
         ruleId: 'SC-05',
         patternName: 'Bubble/Insertion Sort',
-        severity: 'HIGH',
-        whyItSlow: 'O(n^2) sort',
-        fix: 'Replace with std::sort()',
+        severity: kw ? 'MEDIUM' : 'LOW',
+        whyItSlow:
+            'A nested swap loop may be quadratic; verify that the loop is sorting the full input.',
+        fix:
+            'If this is a general sort, compare against std::sort() or another O(n log n) method.',
       );
     }
     return null;
@@ -131,12 +160,15 @@ class _SC06 extends _ScannerRule {
   ScanFinding? detect(String code, Map<String, VariableInfo> constraints) {
     final r = RegExp(r'int\s+\w+\s*\[(\d+)\]\s*\[(\d+)\]');
     final m = r.firstMatch(code);
-    if (m != null && int.parse(m.group(1)!) >= 1000 && int.parse(m.group(2)!) >= 1000) {
+    if (m != null &&
+        int.parse(m.group(1)!) >= 1000 &&
+        int.parse(m.group(2)!) >= 1000) {
       return const ScanFinding(
         ruleId: 'SC-06',
         patternName: 'Adjacency Matrix',
         severity: 'HIGH',
-        whyItSlow: 'O(n^2) space. O(n^2) BFS/DFS traversal even on sparse graphs',
+        whyItSlow:
+            'O(n^2) space. O(n^2) BFS/DFS traversal even on sparse graphs',
         fix: 'Switch to vector<vector<int>> adjacency list',
       );
     }
@@ -202,7 +234,10 @@ class _SC10 extends _ScannerRule {
   @override
   ScanFinding? detect(String code, Map<String, VariableInfo> constraints) {
     final manualGCD = RegExp(r'while\s*\([^)]*%', dotAll: true).hasMatch(code);
-    final inLoop = RegExp(r'for.*while|while.*for|for.*for', dotAll: true).hasMatch(code);
+    final inLoop = RegExp(
+      r'for.*while|while.*for|for.*for',
+      dotAll: true,
+    ).hasMatch(code);
     if (manualGCD && inLoop) {
       return const ScanFinding(
         ruleId: 'SC-10',
@@ -219,7 +254,10 @@ class _SC10 extends _ScannerRule {
 class _SC11 extends _ScannerRule {
   @override
   ScanFinding? detect(String code, Map<String, VariableInfo> constraints) {
-    final r = RegExp(r'(for|while)[^{]*\{[^}]*string[^}]*\+=[^}]*\}', dotAll: true);
+    final r = RegExp(
+      r'(for|while)[^{]*\{[^}]*string[^}]*\+=[^}]*\}',
+      dotAll: true,
+    );
     if (r.hasMatch(code)) {
       return const ScanFinding(
         ruleId: 'SC-11',
@@ -296,7 +334,10 @@ class _SC15 extends _ScannerRule {
   ScanFinding? detect(String code, Map<String, VariableInfo> constraints) {
     final maxN = constraints['n']?.maxVal ?? 0;
     if (maxN <= 5000) return null;
-    final r = RegExp(r'for[^;]+;[^;]+<[^n]*n[^;]*;[^)]+\)[^{]*\{[^}]*for[^;]+;[^;]+<[^n]*n', dotAll: true);
+    final r = RegExp(
+      r'for[^;]+;[^;]+<[^n]*n[^;]*;[^)]+\)[^{]*\{[^}]*for[^;]+;[^;]+<[^n]*n',
+      dotAll: true,
+    );
     if (r.hasMatch(code)) {
       return const ScanFinding(
         ruleId: 'SC-15',
@@ -313,7 +354,10 @@ class _SC15 extends _ScannerRule {
 class _SC16 extends _ScannerRule {
   @override
   ScanFinding? detect(String code, Map<String, VariableInfo> constraints) {
-    final r = RegExp(r'(sort|stable_sort)[\s\S]{0,200}return\s+\w+\s*-\s*\w+', dotAll: true);
+    final r = RegExp(
+      r'(sort|stable_sort)[\s\S]{0,200}return\s+\w+\s*-\s*\w+',
+      dotAll: true,
+    );
     if (r.hasMatch(code)) {
       return const ScanFinding(
         ruleId: 'SC-16',

@@ -4,11 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'screens/home_screen.dart';
 
 void main() {
-  runApp(
-    const ProviderScope(
-      child: StressMateApp(),
-    ),
-  );
+  runApp(const ProviderScope(child: StressMateApp()));
 }
 
 class StressMateApp extends StatelessWidget {

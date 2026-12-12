@@ -38,19 +38,31 @@ int main() {
         final lines = output.trim().split('\n');
         final firstLine = lines[0].trim().split(' ');
         expect(firstLine.length, 2, reason: 'First line should have n and m');
-        
+
         int expectedM = int.parse(firstLine[1]);
 
-        expect(lines.length - 1, expectedM, reason: 'Should have exactly m lines of edges');
+        expect(
+          lines.length - 1,
+          expectedM,
+          reason: 'Should have exactly m lines of edges',
+        );
 
-        expect(stopwatch.elapsedMilliseconds < 500, true,
-            reason: 'Generation took \${stopwatch.elapsedMilliseconds}ms, which is > 500ms');
+        expect(
+          stopwatch.elapsedMilliseconds < 500,
+          true,
+          reason:
+              'Generation took \${stopwatch.elapsedMilliseconds}ms, which is > 500ms',
+        );
 
         final result = await engine.compileAndRun(
           cppCode: cppCode,
           stdinContent: output,
         );
-        expect(result.success, true, reason: 'C++ execution failed: \${result.error}');
+        expect(
+          result.success,
+          true,
+          reason: 'C++ execution failed: \${result.error}',
+        );
         expect(result.output, 'Success');
       });
     }

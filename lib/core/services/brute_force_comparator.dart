@@ -1,43 +1,19 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 import 'package:path/path.dart' as p;
 import 'package:flutter/foundation.dart';
 import '../models/scale_result.dart';
+import '../models/brute_force_result.dart';
 import 'constraint_parser.dart';
 
-class Mismatch {
-  final String input;
-  final String outputA; // optimized
-  final String outputB; // brute force
-  final int roundNumber;
-
-  const Mismatch({
-    required this.input,
-    required this.outputA,
-    required this.outputB,
-    required this.roundNumber,
-  });
-}
-
-class BruteForceResult {
-  final List<Mismatch> mismatches;
-  final int roundsCompleted;
-  final Verdict verdict; // wrongAnswer if any mismatch, safe otherwise
-
-  const BruteForceResult({
-    required this.mismatches,
-    required this.roundsCompleted,
-    required this.verdict,
-  });
-
-  bool get hasMismatches => mismatches.isNotEmpty;
-}
-
 class BruteForceComparator {
-  static const int _maxRounds = 1000;
+  BruteForceComparator({this.maxRounds = 1000});
+
+  final int maxRounds;
   static const int _maxMismatches = 5;
-  static const int _smallN = 500; // cap n for brute force
-  static const int _smallT = 10;  // cap t for brute force
+  static const int _smallN = 50;
+  static const int _smallT = 5;
 
   final _rng = Random(42);
 
@@ -51,8 +27,13 @@ class BruteForceComparator {
       throw Exception('Subprocess execution is not supported on the Web.');
     }
     final optDir = await _compile(optimizedCode, 'opt');
-    final bruteDir = await _compile(bruteCode, 'brute');
-    return {'opt': optDir, 'brute': bruteDir};
+    try {
+      final bruteDir = await _compile(bruteCode, 'brute');
+      return {'opt': optDir, 'brute': bruteDir};
+    } on Exception {
+      cleanup(optDir);
+      rethrow;
+    }
   }
 
   Future<Directory> _compile(String code, String tag) async {
@@ -61,14 +42,32 @@ class BruteForceComparator {
     final execFile = File(p.join(dir.path, 'solution.out'));
     await cppFile.writeAsString(code);
 
-    final result = await Process.run(
-      'g++',
-      ['-std=c++17', '-O2', cppFile.path, '-o', execFile.path],
-    );
-
-    if (result.exitCode != 0) {
+    final process = await Process.start('g++', [
+      '-std=c++17',
+      '-O2',
+      cppFile.path,
+      '-o',
+      execFile.path,
+    ]);
+    final stdout = process.stdout
+        .transform(const SystemEncoding().decoder)
+        .join();
+    final stderr = process.stderr
+        .transform(const SystemEncoding().decoder)
+        .join();
+    final timer = Timer(const Duration(seconds: 30), process.kill);
+    final exitCode = await process.exitCode;
+    final timedOut = !timer.isActive;
+    timer.cancel();
+    final streams = await Future.wait([stdout, stderr]);
+    if (timedOut) {
       cleanup(dir);
-      throw Exception('Compilation Error ($tag):\n${result.stderr}');
+      throw Exception('Compilation timed out after 30 seconds ($tag).');
+    }
+
+    if (exitCode != 0) {
+      cleanup(dir);
+      throw Exception('Compilation Error ($tag):\n${streams[1]}');
     }
     if (cppFile.existsSync()) cppFile.deleteSync();
     return dir;
@@ -89,9 +88,12 @@ class BruteForceComparator {
     required Directory bruteDir,
     required Map<String, VariableInfo> constraints,
     required String Function(int n, int t, bool degenerate) inputGenerator,
+    Duration timeLimit = const Duration(seconds: 5),
     void Function(int round, int total)? onProgress,
   }) async {
     final mismatches = <Mismatch>[];
+    String? errorMessage;
+    var errorVerdict = Verdict.crash;
     int roundsDone = 0;
 
     final maxN = min(constraints['n']?.maxVal ?? 100, _smallN);
@@ -100,8 +102,8 @@ class BruteForceComparator {
     final optExec = File(p.join(optDir.path, 'solution.out'));
     final bruteExec = File(p.join(bruteDir.path, 'solution.out'));
 
-    for (int round = 0; round < _maxRounds; round++) {
-      onProgress?.call(round, _maxRounds);
+    for (int round = 0; round < maxRounds; round++) {
+      onProgress?.call(round, maxRounds);
 
       // Every 10th round is degenerate (n=1 or n=2 or all-same)
       final isDegenerate = round % 10 == 0;
@@ -113,8 +115,8 @@ class BruteForceComparator {
 
       final input = inputGenerator(n, t, isDegenerate);
 
-      final outA = await _run(optExec, input);
-      final outB = await _run(bruteExec, input);
+      final outA = await _run(optExec, input, timeLimit);
+      final outB = await _run(bruteExec, input, timeLimit);
 
       roundsDone = round + 1;
 
@@ -122,13 +124,31 @@ class BruteForceComparator {
       final normA = _normalize(outA);
       final normB = _normalize(outB);
 
+      if (outA.startsWith('<TLE>') || outB.startsWith('<TLE>')) {
+        errorMessage =
+            'A solution exceeded the brute-force time limit in round ${round + 1}.';
+        errorVerdict = Verdict.tle;
+        break;
+      }
+      if (outA.startsWith('<ERROR') ||
+          outB.startsWith('<ERROR') ||
+          outA == '<OUTPUT_LIMIT>' ||
+          outB == '<OUTPUT_LIMIT>') {
+        errorMessage =
+            'A solution failed during brute-force comparison in round ${round + 1}.';
+        errorVerdict = Verdict.crash;
+        break;
+      }
+
       if (normA != normB) {
-        mismatches.add(Mismatch(
-          input: input,
-          outputA: outA,
-          outputB: outB,
-          roundNumber: round + 1,
-        ));
+        mismatches.add(
+          Mismatch(
+            input: input,
+            outputA: outA,
+            outputB: outB,
+            roundNumber: round + 1,
+          ),
+        );
         if (mismatches.length >= _maxMismatches) break;
       }
     }
@@ -136,32 +156,65 @@ class BruteForceComparator {
     return BruteForceResult(
       mismatches: mismatches,
       roundsCompleted: roundsDone,
-      verdict: mismatches.isEmpty ? Verdict.safe : Verdict.wrongAnswer,
+      verdict: errorMessage != null
+          ? errorVerdict
+          : mismatches.isEmpty
+          ? Verdict.safe
+          : Verdict.wrongAnswer,
+      errorMessage: errorMessage,
     );
   }
 
-  Future<String> _run(File exec, String input) async {
+  Future<String> _run(File exec, String input, Duration timeLimit) async {
     try {
       final process = await Process.start(exec.path, []);
+      final stdout = StringBuffer();
+      final stderr = StringBuffer();
+      var stdoutLength = 0;
+      var outputLimit = false;
+      const maxOutputBytes = 128 * 1024;
+      final stdoutDone = Completer<void>();
+      final stderrDone = Completer<void>();
+      process.stdout
+          .transform(const SystemEncoding().decoder)
+          .listen(
+            (chunk) {
+              stdoutLength += chunk.length;
+              if (stdoutLength > maxOutputBytes) {
+                outputLimit = true;
+                process.kill();
+              } else {
+                stdout.write(chunk);
+              }
+            },
+            onDone: stdoutDone.complete,
+            onError: stdoutDone.completeError,
+          );
+      process.stderr
+          .transform(const SystemEncoding().decoder)
+          .listen(
+            (chunk) {
+              if (stderr.length < maxOutputBytes) stderr.write(chunk);
+            },
+            onDone: stderrDone.complete,
+            onError: stderrDone.completeError,
+          );
       process.stdin.write(input);
       await process.stdin.close();
 
-      final outputFuture = process.stdout
-          .transform(const SystemEncoding().decoder)
-          .join();
-
-      // 5 second hard timeout per run
       bool timedOut = false;
-      await Future.any([
-        process.exitCode,
-        Future.delayed(const Duration(seconds: 5), () {
-          timedOut = true;
-          process.kill();
-        }),
-      ]);
+      final timeout = Timer(timeLimit, () {
+        timedOut = true;
+        process.kill();
+      });
+      final exitCode = await process.exitCode;
+      timeout.cancel();
+      await Future.wait([stdoutDone.future, stderrDone.future]);
 
       if (timedOut) return '<TLE>';
-      return await outputFuture;
+      if (outputLimit) return '<OUTPUT_LIMIT>';
+      if (exitCode != 0) return '<ERROR $exitCode>\n$stderr';
+      return stdout.toString();
     } catch (e) {
       return '<ERROR: $e>';
     }
@@ -169,9 +222,9 @@ class BruteForceComparator {
 
   String _normalize(String output) {
     return output
-        .split('\n')
-        .map((line) => line.trimRight())
-        .where((line) => line.isNotEmpty)
-        .join('\n');
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((token) => token.isNotEmpty)
+        .join(' ');
   }
 }

@@ -6,6 +6,7 @@ enum OverallVerdict {
   risky('RISKY', 'All tests pass, but some are close to the time limit'),
   tle('TLE', 'At least one test exceeds the time limit'),
   crash('CRASH', 'Runtime error detected'),
+  memoryLimit('MLE', 'Memory limit exceeded'),
   bug('BUG', 'Brute force mismatch — wrong answer detected'),
   bugAndTle('BUG+TLE', 'Both wrong answers and TLE detected'),
   compilationError('CE', 'Compilation error'),
@@ -24,6 +25,7 @@ class VerdictDetails {
   final int riskyCount;
   final int tleCount;
   final int crashCount;
+  final int memoryLimitCount;
   final int totalProfiles;
   final bool hasBugs;
 
@@ -34,6 +36,7 @@ class VerdictDetails {
     this.riskyCount = 0,
     this.tleCount = 0,
     this.crashCount = 0,
+    this.memoryLimitCount = 0,
     this.totalProfiles = 0,
     this.hasBugs = false,
   });
@@ -53,6 +56,7 @@ class VerdictSystem {
     required List<ProfileResult> profileResults,
     required Duration timeLimit,
     bool hasBruteForceErrors = false,
+    int? extrapolatedTimeMs,
   }) {
     if (profileResults.isEmpty) {
       return const VerdictDetails(
@@ -65,6 +69,8 @@ class VerdictSystem {
     int riskyCount = 0;
     int tleCount = 0;
     int crashCount = 0;
+    int memoryLimitCount = 0;
+    int wrongAnswerCount = 0;
     bool hasCompileError = false;
 
     final timeLimitMs = timeLimit.inMilliseconds;
@@ -91,14 +97,17 @@ class VerdictSystem {
           tleCount++;
           break;
         case Verdict.crash:
-        case Verdict.memoryLimit:
           crashCount++;
+          break;
+        case Verdict.memoryLimit:
+          memoryLimitCount++;
           break;
         case Verdict.compilationError:
           hasCompileError = true;
           break;
         case Verdict.wrongAnswer:
-          break; // handled via hasBruteForceErrors
+          wrongAnswerCount++;
+          break;
       }
     }
 
@@ -120,14 +129,29 @@ class VerdictSystem {
         riskyCount: riskyCount,
         tleCount: tleCount,
         crashCount: crashCount,
+        memoryLimitCount: memoryLimitCount,
         totalProfiles: total,
         hasBugs: hasBruteForceErrors,
       );
     }
 
-    final hasTle = tleCount > 0;
+    if (memoryLimitCount > 0) {
+      return VerdictDetails(
+        verdict: OverallVerdict.memoryLimit,
+        explanation: '$memoryLimitCount profile(s) exceeded the memory limit.',
+        safeCount: safeCount,
+        riskyCount: riskyCount,
+        tleCount: tleCount,
+        crashCount: crashCount,
+        memoryLimitCount: memoryLimitCount,
+        totalProfiles: total,
+      );
+    }
 
-    if (hasBruteForceErrors && hasTle) {
+    final hasTle = tleCount > 0;
+    final hasBugs = hasBruteForceErrors || wrongAnswerCount > 0;
+
+    if (hasBugs && hasTle) {
       return VerdictDetails(
         verdict: OverallVerdict.bugAndTle,
         explanation:
@@ -141,7 +165,7 @@ class VerdictSystem {
       );
     }
 
-    if (hasBruteForceErrors) {
+    if (hasBugs) {
       return VerdictDetails(
         verdict: OverallVerdict.bug,
         explanation: 'Brute force comparison found wrong answers.',
@@ -157,10 +181,35 @@ class VerdictSystem {
     if (hasTle) {
       return VerdictDetails(
         verdict: OverallVerdict.tle,
-        explanation:
-            '$tleCount/$total profile(s) exceeded the time limit.',
+        explanation: '$tleCount/$total profile(s) exceeded the time limit.',
         safeCount: safeCount,
         riskyCount: riskyCount,
+        tleCount: tleCount,
+        crashCount: crashCount,
+        totalProfiles: total,
+      );
+    }
+
+    if (extrapolatedTimeMs != null && extrapolatedTimeMs >= timeLimitMs) {
+      return VerdictDetails(
+        verdict: OverallVerdict.tle,
+        explanation:
+            'Extrapolated runtime (${extrapolatedTimeMs}ms) exceeds the time limit at maximum constraints. TLE is highly likely.',
+        safeCount: safeCount,
+        riskyCount: riskyCount,
+        tleCount: tleCount + 1, // Treat extrapolation as a TLE for stats
+        crashCount: crashCount,
+        totalProfiles: total,
+      );
+    }
+
+    if (extrapolatedTimeMs != null && extrapolatedTimeMs >= riskyThreshold) {
+      return VerdictDetails(
+        verdict: OverallVerdict.risky,
+        explanation:
+            'Extrapolated runtime (${extrapolatedTimeMs}ms) is close to the time limit. Could TLE on slower judges.',
+        safeCount: safeCount,
+        riskyCount: riskyCount + 1,
         tleCount: tleCount,
         crashCount: crashCount,
         totalProfiles: total,

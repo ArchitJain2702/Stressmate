@@ -79,53 +79,75 @@ String _buildInput(int n, int t, bool degenerate) {
 
 void main() {
   group('BruteForceComparator', () {
-    final comparator = BruteForceComparator();
+    // Keep native subprocess tests focused and fast; production keeps the full
+    // 1,000-round comparison budget.
+    final comparator = BruteForceComparator(maxRounds: 20);
 
     final constraints = ConstraintParser().parse('1 <= t <= 5\n1 <= n <= 20');
 
-    test('detects mismatches between buggy and correct solution', () async {
-      final dirs = await comparator.compileBoth(_buggyOptimized, _correctSolution);
-      try {
-        final result = await comparator.compare(
-          optDir: dirs['opt']!,
-          bruteDir: dirs['brute']!,
-          constraints: constraints,
-          inputGenerator: _buildInput,
+    test(
+      'detects mismatches between buggy and correct solution',
+      () async {
+        final dirs = await comparator.compileBoth(
+          _buggyOptimized,
+          _correctSolution,
         );
+        try {
+          final result = await comparator.compare(
+            optDir: dirs['opt']!,
+            bruteDir: dirs['brute']!,
+            constraints: constraints,
+            inputGenerator: _buildInput,
+          );
 
-        expect(result.hasMismatches, isTrue,
-            reason: 'Buggy solution should produce at least one mismatch');
-        expect(result.verdict, equals(Verdict.wrongAnswer));
-        expect(result.mismatches.first.input, isNotEmpty);
-        expect(result.mismatches.first.outputA, isNotEmpty);
-        expect(result.mismatches.first.outputB, isNotEmpty);
-        // Round number is 1-indexed
-        expect(result.mismatches.first.roundNumber, greaterThanOrEqualTo(1));
-      } finally {
-        comparator.cleanup(dirs['opt']!);
-        comparator.cleanup(dirs['brute']!);
-      }
-    }, timeout: const Timeout(Duration(minutes: 2)));
+          expect(
+            result.hasMismatches,
+            isTrue,
+            reason: 'Buggy solution should produce at least one mismatch',
+          );
+          expect(result.verdict, equals(Verdict.wrongAnswer));
+          expect(result.mismatches.first.input, isNotEmpty);
+          expect(result.mismatches.first.outputA, isNotEmpty);
+          expect(result.mismatches.first.outputB, isNotEmpty);
+          // Round number is 1-indexed
+          expect(result.mismatches.first.roundNumber, greaterThanOrEqualTo(1));
+        } finally {
+          comparator.cleanup(dirs['opt']!);
+          comparator.cleanup(dirs['brute']!);
+        }
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
 
-    test('produces zero mismatches for identical solutions', () async {
-      final dirs = await comparator.compileBoth(_correctOptimized, _correctSolution);
-      try {
-        final result = await comparator.compare(
-          optDir: dirs['opt']!,
-          bruteDir: dirs['brute']!,
-          constraints: constraints,
-          inputGenerator: _buildInput,
+    test(
+      'produces zero mismatches for identical solutions',
+      () async {
+        final dirs = await comparator.compileBoth(
+          _correctOptimized,
+          _correctSolution,
         );
+        try {
+          final result = await comparator.compare(
+            optDir: dirs['opt']!,
+            bruteDir: dirs['brute']!,
+            constraints: constraints,
+            inputGenerator: _buildInput,
+          );
 
-        expect(result.hasMismatches, isFalse,
-            reason: 'Identical solutions should produce no mismatches');
-        expect(result.verdict, equals(Verdict.safe));
-        expect(result.roundsCompleted, greaterThan(0));
-      } finally {
-        comparator.cleanup(dirs['opt']!);
-        comparator.cleanup(dirs['brute']!);
-      }
-    }, timeout: const Timeout(Duration(minutes: 2)));
+          expect(
+            result.hasMismatches,
+            isFalse,
+            reason: 'Identical solutions should produce no mismatches',
+          );
+          expect(result.verdict, equals(Verdict.safe));
+          expect(result.roundsCompleted, greaterThan(0));
+        } finally {
+          comparator.cleanup(dirs['opt']!);
+          comparator.cleanup(dirs['brute']!);
+        }
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
 
     test('compileBoth throws on invalid C++ code', () async {
       expect(
@@ -134,22 +156,29 @@ void main() {
       );
     });
 
-    test('mismatch roundNumber is positive', () async {
-      final dirs = await comparator.compileBoth(_buggyOptimized, _correctSolution);
-      try {
-        final result = await comparator.compare(
-          optDir: dirs['opt']!,
-          bruteDir: dirs['brute']!,
-          constraints: constraints,
-          inputGenerator: _buildInput,
+    test(
+      'mismatch roundNumber is positive',
+      () async {
+        final dirs = await comparator.compileBoth(
+          _buggyOptimized,
+          _correctSolution,
         );
-        for (final m in result.mismatches) {
-          expect(m.roundNumber, greaterThan(0));
+        try {
+          final result = await comparator.compare(
+            optDir: dirs['opt']!,
+            bruteDir: dirs['brute']!,
+            constraints: constraints,
+            inputGenerator: _buildInput,
+          );
+          for (final m in result.mismatches) {
+            expect(m.roundNumber, greaterThan(0));
+          }
+        } finally {
+          comparator.cleanup(dirs['opt']!);
+          comparator.cleanup(dirs['brute']!);
         }
-      } finally {
-        comparator.cleanup(dirs['opt']!);
-        comparator.cleanup(dirs['brute']!);
-      }
-    }, timeout: const Timeout(Duration(minutes: 2)));
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
   });
 }

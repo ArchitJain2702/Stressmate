@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:flutter/foundation.dart';
@@ -38,10 +39,13 @@ class MinimalExecutionEngine {
       await cppFile.writeAsString(cppCode);
 
       // Compile
-      final compileResult = await Process.run(
-        'g++',
-        ['-std=c++17', '-O2', cppFile.path, '-o', execFile.path],
-      );
+      final compileResult = await Process.run('g++', [
+        '-std=c++17',
+        '-O2',
+        cppFile.path,
+        '-o',
+        execFile.path,
+      ]);
 
       if (compileResult.exitCode != 0) {
         return ExecutionResult(
@@ -54,44 +58,75 @@ class MinimalExecutionEngine {
 
       // Run
       final stopwatch = Stopwatch()..start();
-      
+
       final process = await Process.start(execFile.path, []);
+      bool didTimeout = false;
+      bool outputExceeded = false;
+      final stdout = StringBuffer();
+      final stderr = StringBuffer();
+      var stdoutBytes = 0;
+      const maxOutputBytes = 1024 * 1024;
+      final stdoutDone = Completer<void>();
+      final stderrDone = Completer<void>();
+      process.stdout
+          .transform(const SystemEncoding().decoder)
+          .listen(
+            (chunk) {
+              stdoutBytes += chunk.length;
+              if (stdoutBytes > maxOutputBytes) {
+                outputExceeded = true;
+                process.kill();
+              } else {
+                stdout.write(chunk);
+              }
+            },
+            onDone: stdoutDone.complete,
+            onError: stdoutDone.completeError,
+          );
+      process.stderr
+          .transform(const SystemEncoding().decoder)
+          .listen(
+            (chunk) {
+              if (stderr.length < maxOutputBytes) stderr.write(chunk);
+            },
+            onDone: stderrDone.complete,
+            onError: stderrDone.completeError,
+          );
       process.stdin.write(stdinContent);
       await process.stdin.close();
 
-      // Implement timeout logic
-      bool didTimeout = false;
-      final timeoutFuture = Future.delayed(const Duration(seconds: 3), () {
+      final timeoutTimer = Timer(const Duration(seconds: 10), () {
         didTimeout = true;
         process.kill();
       });
-
-      final stdoutFuture = process.stdout.transform(const SystemEncoding().decoder).join();
-      final stderrFuture = process.stderr.transform(const SystemEncoding().decoder).join();
-
-      final exitCode = await Future.any([
-        process.exitCode,
-        timeoutFuture.then((_) => -1),
-      ]);
-      
+      final exitCode = await process.exitCode;
+      timeoutTimer.cancel();
+      await Future.wait([stdoutDone.future, stderrDone.future]);
       stopwatch.stop();
 
       if (didTimeout) {
         return ExecutionResult(
           success: false,
           output: '',
-          error: 'Time Limit Exceeded (>3s)',
-          timeMs: 3000,
+          error: 'Time Limit Exceeded (>10s)',
+          timeMs: 10000,
+        );
+      }
+      if (outputExceeded) {
+        return ExecutionResult(
+          success: false,
+          output: stdout.toString(),
+          error: 'Output Limit Exceeded (1 MB).',
+          timeMs: stopwatch.elapsedMilliseconds,
         );
       }
 
-      final stdoutString = await stdoutFuture;
-      final stderrString = await stderrFuture;
-
       return ExecutionResult(
         success: exitCode == 0,
-        output: stdoutString,
-        error: exitCode == 0 ? '' : 'Runtime Error (Exit Code: $exitCode)\n$stderrString',
+        output: stdout.toString(),
+        error: exitCode == 0
+            ? ''
+            : 'Runtime Error (Exit Code: $exitCode)\n$stderr',
         timeMs: stopwatch.elapsedMilliseconds,
       );
     } catch (e) {

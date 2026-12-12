@@ -1,18 +1,16 @@
-name: Deploy to Web (Demo Mode)
+name: Deploy StressMate web app
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [main]
 
-# Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
 permissions:
   contents: read
   pages: write
   id-token: write
 
-# Allow one concurrent deployment
 concurrency:
-  group: "pages"
+  group: pages
   cancel-in-progress: true
 
 jobs:
@@ -23,12 +21,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          channel: 'stable'
+          channel: stable
 
       - name: Install dependencies
         run: flutter pub get
@@ -36,17 +34,17 @@ jobs:
       - name: Generate Riverpod files
         run: dart run build_runner build -d
 
-      - name: Build Web
-        run: flutter build web --release --base-href /stressmate/
+      - name: Build web release
+        run: flutter build web --release --base-href /Stressmate/ --dart-define=STRESSMATE_API_URL=https://stressmate-api.onrender.com
 
-      - name: Setup Pages
-        uses: actions/configure-pages@v3
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
 
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@v1
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
         with:
-          path: 'build/web'
+          path: build/web
 
-      - name: Deploy to GitHub Pages
+      - name: Deploy Pages
         id: deployment
-        uses: actions/deploy-pages@v2
+        uses: actions/deploy-pages@v4

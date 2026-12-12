@@ -14,6 +14,8 @@ class ScaleResult {
   final Verdict verdict;
   final String? errorMsg;
   final String? breakingInput;
+  final int? memoryKb;
+  final bool inputTruncated;
 
   ScaleResult({
     required this.n,
@@ -21,6 +23,8 @@ class ScaleResult {
     required this.verdict,
     this.errorMsg,
     this.breakingInput,
+    this.memoryKb,
+    this.inputTruncated = false,
   });
 }
 

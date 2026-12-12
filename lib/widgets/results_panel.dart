@@ -134,9 +134,10 @@ class _VerdictDetailCard extends StatelessWidget {
               Text(
                 verdict.verdict.label,
                 style: TextStyle(
-                    color: color,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16),
+                  color: color,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                ),
               ),
             ],
           ),
@@ -156,7 +157,17 @@ class _VerdictDetailCard extends StatelessWidget {
                 if (verdict.tleCount > 0)
                   _StatChip('🔴 TLE', verdict.tleCount, Colors.red),
                 if (verdict.crashCount > 0)
-                  _StatChip('💀 Crash', verdict.crashCount, Colors.red.shade900),
+                  _StatChip(
+                    '💀 Crash',
+                    verdict.crashCount,
+                    Colors.red.shade900,
+                  ),
+                if (verdict.memoryLimitCount > 0)
+                  _StatChip(
+                    '🧠 MLE',
+                    verdict.memoryLimitCount,
+                    Colors.deepOrange,
+                  ),
               ],
             ),
           ],
@@ -183,7 +194,11 @@ class _StatChip extends StatelessWidget {
       ),
       child: Text(
         '$label: $count',
-        style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600),
+        style: TextStyle(
+          color: color,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }
@@ -268,6 +283,26 @@ class _ProfileResultCardState extends State<_ProfileResultCard> {
                   ),
                   const SizedBox(height: 8),
                   _ScalingTable(results: profile.scaleResults),
+                  for (final failure in profile.scaleResults.where(
+                    (r) => r.errorMsg != null,
+                  )) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      failure.errorMsg!,
+                      style: const TextStyle(
+                        color: Colors.orangeAccent,
+                        fontSize: 12,
+                      ),
+                    ),
+                    if (failure.breakingInput != null)
+                      SelectableText(
+                        'Input${failure.inputTruncated ? ' preview (truncated)' : ''}:\n${failure.breakingInput}',
+                        style: GoogleFonts.jetBrainsMono(
+                          fontSize: 10,
+                          color: Colors.white54,
+                        ),
+                      ),
+                  ],
                 ],
               ),
             ),
@@ -296,14 +331,15 @@ class _ScalingTable extends StatelessWidget {
             border: Border(bottom: BorderSide(color: Colors.white12)),
           ),
           children: ['n', 'Time (ms)', 'Verdict']
-              .map((h) => Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Text(
-                      h,
-                      style: const TextStyle(
-                          color: Colors.white54, fontSize: 12),
-                    ),
-                  ))
+              .map(
+                (h) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Text(
+                    h,
+                    style: const TextStyle(color: Colors.white54, fontSize: 12),
+                  ),
+                ),
+              )
               .toList(),
         ),
         // Data rows
@@ -323,15 +359,15 @@ class _ScalingTable extends StatelessWidget {
   }
 
   Widget _cell(String text, {Color? color}) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 3),
-        child: Text(
-          text,
-          style: GoogleFonts.jetBrainsMono(
-            fontSize: 12,
-            color: color ?? Colors.white70,
-          ),
-        ),
-      );
+    padding: const EdgeInsets.symmetric(vertical: 3),
+    child: Text(
+      text,
+      style: GoogleFonts.jetBrainsMono(
+        fontSize: 12,
+        color: color ?? Colors.white70,
+      ),
+    ),
+  );
 
   String _formatN(int n) {
     if (n >= 1000000) return '${n ~/ 1000000}M';
@@ -353,6 +389,7 @@ Color _verdictColor(OverallVerdict v) {
     case OverallVerdict.tle:
       return const Color(0xFFF44336);
     case OverallVerdict.crash:
+    case OverallVerdict.memoryLimit:
       return const Color(0xFF880E4F);
     case OverallVerdict.bug:
       return const Color(0xFFFF9800);
@@ -393,6 +430,8 @@ IconData _verdictIcon(OverallVerdict v) {
       return Icons.timer_off_outlined;
     case OverallVerdict.crash:
       return Icons.dangerous_outlined;
+    case OverallVerdict.memoryLimit:
+      return Icons.memory;
     case OverallVerdict.bug:
       return Icons.bug_report_outlined;
     case OverallVerdict.bugAndTle:

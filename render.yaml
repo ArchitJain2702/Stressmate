@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: stressmate-api
+    runtime: docker
+    plan: free
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: FRONTEND_ORIGIN
+        value: https://architjain2702.github.io
+      - key: MAX_SUBMISSIONS_PER_RUN
+        value: "50"
+      - key: JUDGE0_CPP_LANGUAGE_ID
+        value: "54"
+      - key: JUDGE0_RAPIDAPI_HOST
+        value: judge0-ce.p.rapidapi.com
+      - key: JUDGE0_URL
+        sync: false
+      - key: JUDGE0_RAPIDAPI_KEY
+        sync: false

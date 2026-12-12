@@ -6,7 +6,7 @@ part of 'app_state.dart';
 // RiverpodGenerator
 // **************************************************************************
 
-String _$computedVerdictHash() => r'2eb23e2f8000d923fdb3427d2692a9f1df34ab82';
+String _$computedVerdictHash() => r'f31ec8ff8d3b84bf111e072f5bb0dc032ab30ae1';
 
 /// Derived: computed verdict from scaling + brute force results.
 ///
@@ -45,28 +45,27 @@ final computedComplexityProvider = AutoDisposeProvider<FitResult?>.internal(
 @Deprecated('Will be removed in 3.0. Use Ref instead')
 // ignore: unused_element
 typedef ComputedComplexityRef = AutoDisposeProviderRef<FitResult?>;
-String _$codeInputHash() => r'6dfc70a93a6b45846a0b0fb74753de655a39429b';
+String _$codeInputHash() => r'b886e4508c36f1044b957e0dc7df52bd55f5bd5a';
 
 /// See also [CodeInput].
 @ProviderFor(CodeInput)
-final codeInputProvider =
-    AutoDisposeNotifierProvider<CodeInput, String>.internal(
-      CodeInput.new,
-      name: r'codeInputProvider',
-      debugGetCreateSourceHash: const bool.fromEnvironment('dart.vm.product')
-          ? null
-          : _$codeInputHash,
-      dependencies: null,
-      allTransitiveDependencies: null,
-    );
+final codeInputProvider = NotifierProvider<CodeInput, String>.internal(
+  CodeInput.new,
+  name: r'codeInputProvider',
+  debugGetCreateSourceHash: const bool.fromEnvironment('dart.vm.product')
+      ? null
+      : _$codeInputHash,
+  dependencies: null,
+  allTransitiveDependencies: null,
+);
 
-typedef _$CodeInput = AutoDisposeNotifier<String>;
-String _$constraintInputHash() => r'7c5c26aad349366a2bb610202e040702bb74414f';
+typedef _$CodeInput = Notifier<String>;
+String _$constraintInputHash() => r'e01d5ecab687d7c2c78c1e51f80557653c42bbe5';
 
 /// See also [ConstraintInput].
 @ProviderFor(ConstraintInput)
 final constraintInputProvider =
-    AutoDisposeNotifierProvider<ConstraintInput, String>.internal(
+    NotifierProvider<ConstraintInput, String>.internal(
       ConstraintInput.new,
       name: r'constraintInputProvider',
       debugGetCreateSourceHash: const bool.fromEnvironment('dart.vm.product')
@@ -76,8 +75,8 @@ final constraintInputProvider =
       allTransitiveDependencies: null,
     );
 
-typedef _$ConstraintInput = AutoDisposeNotifier<String>;
-String _$parsedConstraintsHash() => r'8adea97bde68b2e9b142aa3511b0665c3294c860';
+typedef _$ConstraintInput = Notifier<String>;
+String _$parsedConstraintsHash() => r'df57e6a56d5450ec146daa48b7837fb3e974a455';
 
 /// See also [ParsedConstraints].
 @ProviderFor(ParsedConstraints)
@@ -113,6 +112,22 @@ final selectedCategoriesProvider =
     );
 
 typedef _$SelectedCategories = AutoDisposeNotifier<Set<String>>;
+String _$selectedProfilesHash() => r'9d6a530e98b4ebd1760f76eee037b6df92bc2e9b';
+
+/// See also [SelectedProfiles].
+@ProviderFor(SelectedProfiles)
+final selectedProfilesProvider =
+    AutoDisposeNotifierProvider<SelectedProfiles, Set<String>>.internal(
+      SelectedProfiles.new,
+      name: r'selectedProfilesProvider',
+      debugGetCreateSourceHash: const bool.fromEnvironment('dart.vm.product')
+          ? null
+          : _$selectedProfilesHash,
+      dependencies: null,
+      allTransitiveDependencies: null,
+    );
+
+typedef _$SelectedProfiles = AutoDisposeNotifier<Set<String>>;
 String _$executionStatusHash() => r'e9abe81216c3b5b5805e962de68eb33032d6a3c2';
 
 /// See also [ExecutionStatus].
@@ -145,42 +160,41 @@ final scanFindingsProvider =
     );
 
 typedef _$ScanFindings = AutoDisposeNotifier<List<ScanFinding>>;
-String _$timeLimitSecondsHash() => r'99603e496f6377a83f4f1043422dc8631a1ed6e2';
+String _$timeLimitHash() => r'fad66785d48de19f115c7027456c2809cdb2535c';
 
-/// Holds the time limit chosen by the user (in seconds). Default: 2s.
+/// Holds the time limit chosen by the user (in seconds). Default: 2.0s.
 ///
-/// Copied from [TimeLimitSeconds].
-@ProviderFor(TimeLimitSeconds)
-final timeLimitSecondsProvider =
-    AutoDisposeNotifierProvider<TimeLimitSeconds, int>.internal(
-      TimeLimitSeconds.new,
-      name: r'timeLimitSecondsProvider',
+/// Copied from [TimeLimit].
+@ProviderFor(TimeLimit)
+final timeLimitProvider =
+    AutoDisposeNotifierProvider<TimeLimit, double>.internal(
+      TimeLimit.new,
+      name: r'timeLimitProvider',
       debugGetCreateSourceHash: const bool.fromEnvironment('dart.vm.product')
           ? null
-          : _$timeLimitSecondsHash,
+          : _$timeLimitHash,
       dependencies: null,
       allTransitiveDependencies: null,
     );
 
-typedef _$TimeLimitSeconds = AutoDisposeNotifier<int>;
-String _$bruteCodeHash() => r'c7358de581c88461fb24fa9436bf4eee5681ec82';
+typedef _$TimeLimit = AutoDisposeNotifier<double>;
+String _$bruteCodeHash() => r'6a0dcbd000e3774ad36717cb9c7e58b7ac2b5c2a';
 
 /// Holds the brute-force code entered by the user.
 ///
 /// Copied from [BruteCode].
 @ProviderFor(BruteCode)
-final bruteCodeProvider =
-    AutoDisposeNotifierProvider<BruteCode, String>.internal(
-      BruteCode.new,
-      name: r'bruteCodeProvider',
-      debugGetCreateSourceHash: const bool.fromEnvironment('dart.vm.product')
-          ? null
-          : _$bruteCodeHash,
-      dependencies: null,
-      allTransitiveDependencies: null,
-    );
+final bruteCodeProvider = NotifierProvider<BruteCode, String>.internal(
+  BruteCode.new,
+  name: r'bruteCodeProvider',
+  debugGetCreateSourceHash: const bool.fromEnvironment('dart.vm.product')
+      ? null
+      : _$bruteCodeHash,
+  dependencies: null,
+  allTransitiveDependencies: null,
+);
 
-typedef _$BruteCode = AutoDisposeNotifier<String>;
+typedef _$BruteCode = Notifier<String>;
 String _$bruteForceEnabledHash() => r'5ff68a84650ba790b24998ad2b7f8f0068c02c03';
 
 /// Whether brute-force comparison is enabled.

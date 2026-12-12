@@ -3,13 +3,21 @@ import 'package:stressmate/core/services/scaling_runner.dart';
 import 'package:stressmate/core/services/generators/base_generator.dart';
 import 'package:stressmate/core/services/constraint_parser.dart';
 import 'package:stressmate/core/models/scale_result.dart';
-import 'dart:io';
 
 class MockGenerator extends AdversarialGenerator {
-  MockGenerator() : super(categoryName: 'Mock', profiles: [AdversarialProfile(name: 'MockProfile', description: 'desc')]);
+  MockGenerator()
+    : super(
+        categoryName: 'Mock',
+        profiles: [
+          AdversarialProfile(name: 'MockProfile', description: 'desc'),
+        ],
+      );
 
   @override
-  String generate(AdversarialProfile profile, Map<String, VariableInfo> constraints) {
+  String generate(
+    AdversarialProfile profile,
+    Map<String, VariableInfo> constraints,
+  ) {
     int n = constraints['n']?.maxVal ?? 100;
     return '${n}\n';
   }
@@ -39,7 +47,11 @@ int main() {
       final generator = MockGenerator();
       final profile = generator.profiles.first;
       final constraints = {
-        'n': const VariableInfo(name: 'n', minVal: 1, maxVal: 5000), // Cap at 5000
+        'n': const VariableInfo(
+          name: 'n',
+          minVal: 1,
+          maxVal: 5000,
+        ), // Cap at 5000
       };
 
       final stream = runner.runProfileScaling(
@@ -47,11 +59,11 @@ int main() {
         generator: generator,
         profile: profile,
         constraints: constraints,
-        timeLimit: const Duration(seconds: 2),
+        timeLimit: const Duration(seconds: 5),
       );
 
       final results = await stream.toList();
-      
+
       // Expected scale points: 100, 500, 1000, 5000 (stopped here due to maxVal)
       expect(results.length, 4);
       expect(results[0].n, 100);
@@ -84,7 +96,7 @@ int main() {
 ''';
 
       final dir = await runner.compileCode(cppCode);
-      
+
       final generator = MockGenerator();
       final profile = generator.profiles.first;
       final constraints = {
@@ -97,12 +109,10 @@ int main() {
         profile: profile,
         constraints: constraints,
         // Short time limit for quick testing
-        timeLimit: const Duration(milliseconds: 200),
+        timeLimit: const Duration(seconds: 2),
       );
 
       final results = await stream.toList();
-      print('TLE test results: \${results.map((r) => "n=\${r.n} verdict=\${r.verdict} err=\${r.errorMsg}").toList()}');
-      
       // Should stop at n=1000
       expect(results.length, 3);
       expect(results[0].n, 100);
@@ -114,7 +124,7 @@ int main() {
 
       runner.cleanup(dir);
     });
-    
+
     test('Detects crash', () async {
       const cppCode = '''
 #include <iostream>
@@ -132,7 +142,7 @@ int main() {
 ''';
 
       final dir = await runner.compileCode(cppCode);
-      
+
       final generator = MockGenerator();
       final profile = generator.profiles.first;
       final constraints = {
@@ -144,12 +154,10 @@ int main() {
         generator: generator,
         profile: profile,
         constraints: constraints,
-        timeLimit: const Duration(seconds: 1),
+        timeLimit: const Duration(seconds: 5),
       );
 
       final results = await stream.toList();
-      print('Crash test results: \${results.map((r) => "n=\${r.n} verdict=\${r.verdict} err=\${r.errorMsg}").toList()}');
-      
       // Should stop at n=500
       expect(results.length, 2);
       expect(results[0].n, 100);

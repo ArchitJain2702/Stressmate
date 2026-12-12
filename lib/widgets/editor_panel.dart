@@ -1,11 +1,10 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../core/providers/app_state.dart';
-import '../core/services/scaling_runner.dart';
-import '../core/services/brute_force_comparator.dart';
+import '../core/services/native_run_bridge.dart';
+import '../core/services/web_run_api.dart';
 import '../core/services/generators/base_generator.dart';
 import '../core/services/generators/arrays_generator.dart';
 import '../core/services/generators/graphs_unweighted_generator.dart';
@@ -25,6 +24,9 @@ import '../core/services/generators/backtracking_generator.dart';
 import '../core/services/generators/geometry_generator.dart';
 import '../core/services/generators/tries_generator.dart';
 import '../core/models/scale_result.dart';
+import '../core/models/brute_force_result.dart';
+import '../core/services/constraint_parser.dart';
+import '../core/services/category_selector.dart';
 
 /// Maps category display name → generator instance
 final Map<String, AdversarialGenerator> _generatorRegistry = {
@@ -84,6 +86,10 @@ class _EditorPanelState extends ConsumerState<EditorPanel>
   @override
   void initState() {
     super.initState();
+    _codeController.text = ref.read(codeInputProvider);
+    _constraintsController.text = ref.read(constraintInputProvider);
+    _bruteController.text = ref.read(bruteCodeProvider);
+
     _tabController = TabController(length: 2, vsync: this);
     _codeController.addListener(() {
       ref.read(codeInputProvider.notifier).updateCode(_codeController.text);
@@ -116,9 +122,19 @@ class _EditorPanelState extends ConsumerState<EditorPanel>
     if (isRunning) return;
 
     final code = ref.read(codeInputProvider);
-    final constraints = ref.read(parsedConstraintsProvider);
+    late final Map<String, VariableInfo> constraints;
+    try {
+      constraints = ConstraintParser().parse(_constraintsController.text);
+    } on FormatException catch (error) {
+      _showSnack(error.message);
+      return;
+    }
+    if (!constraints.containsKey('n')) {
+      _showSnack('Add a constraint for n, for example: 1 <= n <= 100000.');
+      return;
+    }
     final selectedCategories = ref.read(selectedCategoriesProvider);
-    final timeLimitSec = ref.read(timeLimitSecondsProvider);
+    final timeLimitSec = ref.read(timeLimitProvider);
     final bruteEnabled = ref.read(bruteForceEnabledProvider);
     final bruteCode = ref.read(bruteCodeProvider);
 
@@ -126,8 +142,88 @@ class _EditorPanelState extends ConsumerState<EditorPanel>
       _showSnack('Please enter your C++ solution first.');
       return;
     }
-    if (selectedCategories.isEmpty) {
+
+    var activeCategories = Set<String>.from(selectedCategories);
+    final inferred = CategorySelector.autoSelectCategories(code);
+    activeCategories.addAll(inferred);
+    for (var c in inferred) {
+      if (!selectedCategories.contains(c)) {
+        ref.read(selectedCategoriesProvider.notifier).toggleCategory(c);
+      }
+    }
+
+    if (activeCategories.isEmpty) {
       _showSnack('Please select at least one DSA category.');
+      return;
+    }
+
+    final selectedProfiles = ref.read(selectedProfilesProvider);
+    final runProfiles =
+        <
+          ({
+            String category,
+            AdversarialGenerator generator,
+            AdversarialProfile profile,
+          })
+        >[];
+    for (final category in activeCategories) {
+      final generator = _generatorRegistry[category];
+      if (generator == null) continue;
+      for (final profile in generator.profiles) {
+        final key = '$category::${profile.name}';
+        if (selectedProfiles.isEmpty || selectedProfiles.contains(key)) {
+          runProfiles.add((
+            category: category,
+            generator: generator,
+            profile: profile,
+          ));
+        }
+      }
+    }
+    if (runProfiles.isEmpty) {
+      _showSnack('Select one or more profiles to run.');
+      return;
+    }
+
+    final maxN = constraints['n']?.maxVal ?? 100000;
+    const scales = [
+      100,
+      500,
+      1000,
+      5000,
+      10000,
+      50000,
+      100000,
+      500000,
+      1000000,
+    ];
+    final eligibleScales = scales.where((n) => n <= maxN).toList();
+    if (eligibleScales.isEmpty) {
+      _showSnack('The n constraint must allow a value of at least 100.');
+      return;
+    }
+    final bruteCasesCount = bruteEnabled && bruteCode.trim().isNotEmpty ? 5 : 0;
+    var submissionLimit = 50;
+    if (kIsWeb) {
+      try {
+        submissionLimit =
+            (await WebRunApi().getConfig())['maxSubmissions'] as int? ?? 50;
+      } on Exception catch (error) {
+        _showSnack(error.toString());
+        return;
+      }
+    }
+    final estimatedSubmissions =
+        runProfiles.length * eligibleScales.length * 3 +
+        bruteCasesCount * (kIsWeb ? 2 : 0);
+    if (kIsWeb && estimatedSubmissions > submissionLimit) {
+      _showSnack(
+        'This run needs about $estimatedSubmissions submissions, above the $submissionLimit-submission limit. Select fewer profiles.',
+      );
+      return;
+    }
+    if (kIsWeb &&
+        !await _confirmWebRun(estimatedSubmissions, submissionLimit)) {
       return;
     }
 
@@ -136,188 +232,240 @@ class _EditorPanelState extends ConsumerState<EditorPanel>
     ref.read(isRunningProvider.notifier).setRunning(true);
     ref.read(executionStatusProvider.notifier).setStatus('Compiling...');
 
-    if (kIsWeb) {
-      await _runDemoMode(selectedCategories, bruteEnabled, bruteCode);
-      return;
-    }
-
-    final runner = ScalingRunner();
-    Directory? execDir;
-
     try {
-      // 1. Compile optimized solution
-      execDir = await runner.compileCode(code);
-      ref
-          .read(executionStatusProvider.notifier)
-          .setStatus('Running profiles...');
-
-      // 2. For each selected category, run all profiles
-      for (final catName in selectedCategories) {
-        final generator = _generatorRegistry[catName];
-        if (generator == null) continue;
-
-        for (final profile in generator.profiles) {
-          ref.read(executionStatusProvider.notifier).setStatus(
-              'Running: ${profile.name}');
-
-          final scaleResults = <ScaleResult>[];
-          await runner
-              .runProfileScaling(
-                execDir: execDir,
-                generator: generator,
-                profile: profile,
-                constraints: constraints,
-                timeLimit: Duration(seconds: timeLimitSec),
-              )
-              .forEach((r) => scaleResults.add(r));
-
-          // Compute worst verdict for this profile
-          Verdict worst = Verdict.safe;
-          for (final r in scaleResults) {
-            if (_verdictSeverity(r.verdict) > _verdictSeverity(worst)) {
-              worst = r.verdict;
-            }
-          }
-
-          final profileResult = ProfileResult(
-            profileName: profile.name,
-            description: profile.description,
-            scaleResults: scaleResults,
-            worstVerdict: worst,
-          );
-
-          ref.read(runResultsProvider.notifier).addResult(profileResult);
-        }
-      }
-
-      // 3. Brute force comparison (optional)
-      if (bruteEnabled && bruteCode.trim().isNotEmpty) {
+      if (kIsWeb) {
+        final payload = _buildWebRunPayload(
+          code: code,
+          bruteCode: bruteEnabled ? bruteCode : '',
+          constraints: constraints,
+          profiles: runProfiles,
+          scales: eligibleScales,
+          timeLimitSeconds: timeLimitSec,
+          bruteCasesCount: bruteCasesCount,
+        );
+        await _runWeb(payload);
+      } else {
+        final output = await NativeRunBridge().run(
+          code: code,
+          constraints: constraints,
+          categories: activeCategories,
+          selectedProfiles: selectedProfiles,
+          timeLimitSeconds: timeLimitSec,
+          bruteEnabled: bruteEnabled,
+          bruteCode: bruteCode,
+          onStatus: (status) =>
+              ref.read(executionStatusProvider.notifier).setStatus(status),
+        );
+        ref.read(runResultsProvider.notifier).setResults(output.profiles);
         ref
-            .read(executionStatusProvider.notifier)
-            .setStatus('Running brute force comparison...');
-
-        final comparator = BruteForceComparator();
-        Directory? bruteDir;
-        Directory? optDir2;
-
-        try {
-          final dirs = await comparator.compileBoth(code, bruteCode);
-          optDir2 = dirs['opt']!;
-          bruteDir = dirs['brute']!;
-
-          final firstCat = selectedCategories.first;
-          final gen = _generatorRegistry[firstCat]!;
-          final profile = gen.profiles.first;
-
-          final bfResult = await comparator.compare(
-            optDir: optDir2,
-            bruteDir: bruteDir,
-            constraints: constraints,
-            inputGenerator: (n, t, degenerate) =>
-                gen.generate(profile, {
-                  ...constraints,
-                }),
-            onProgress: (round, total) {
-              if (round % 100 == 0) {
-                ref
-                    .read(executionStatusProvider.notifier)
-                    .setStatus('Brute force: $round/$total rounds');
-              }
-            },
-          );
-
-          ref
-              .read(bruteForceResultStateProvider.notifier)
-              .setResult(bfResult);
-        } on Exception catch (e) {
-          ref.read(executionStatusProvider.notifier).setStatus(
-              'Brute force error: $e');
-        } finally {
-          if (optDir2 != null) comparator.cleanup(optDir2);
-          if (bruteDir != null) comparator.cleanup(bruteDir);
-        }
+            .read(bruteForceResultStateProvider.notifier)
+            .setResult(output.bruteForceResult);
+        ref.read(executionStatusProvider.notifier).setStatus('Done');
       }
-
-      ref.read(executionStatusProvider.notifier).setStatus('Done ✓');
     } on Exception catch (e) {
       ref.read(executionStatusProvider.notifier).setStatus('Error: $e');
+      final isCompileFailure =
+          e.toString().contains('Compilation Error') ||
+          e.toString().contains('Compilation timed out');
+      if (isCompileFailure && ref.read(runResultsProvider).isEmpty) {
+        ref
+            .read(runResultsProvider.notifier)
+            .addResult(
+              ProfileResult(
+                profileName: 'Compilation',
+                description: 'Failed to compile solution.',
+                scaleResults: [
+                  ScaleResult(
+                    n: 0,
+                    timeMs: 0,
+                    verdict: Verdict.compilationError,
+                    errorMsg: e.toString(),
+                  ),
+                ],
+                worstVerdict: Verdict.compilationError,
+              ),
+            );
+      }
     } finally {
-      if (execDir != null) runner.cleanup(execDir);
       ref.read(isRunningProvider.notifier).setRunning(false);
     }
   }
 
-  Future<void> _runDemoMode(Set<String> selectedCategories, bool bruteEnabled, String bruteCode) async {
-    ref.read(executionStatusProvider.notifier).setStatus('Running Demo Mode (Web)...');
-    await Future.delayed(const Duration(seconds: 1));
+  Map<String, dynamic> _buildWebRunPayload({
+    required String code,
+    required String bruteCode,
+    required Map<String, VariableInfo> constraints,
+    required List<
+      ({
+        String category,
+        AdversarialGenerator generator,
+        AdversarialProfile profile,
+      })
+    >
+    profiles,
+    required List<int> scales,
+    required double timeLimitSeconds,
+    required int bruteCasesCount,
+  }) {
+    final casesByProfile = <Map<String, dynamic>>[];
+    for (final item in profiles) {
+      final cases = <Map<String, dynamic>>[];
+      for (final n in scales) {
+        final local = Map<String, VariableInfo>.from(constraints)
+          ..['n'] = VariableInfo(name: 'n', minVal: 1, maxVal: n);
+        cases.add({
+          'n': n,
+          'input': item.generator.generate(item.profile, local),
+          'repeats': 3,
+        });
+      }
+      casesByProfile.add({
+        'name': '${item.category}: ${item.profile.name}',
+        'description': item.profile.description,
+        'cases': cases,
+      });
+    }
 
-    for (final catName in selectedCategories) {
-      final generator = _generatorRegistry[catName];
-      if (generator == null) continue;
-
-      for (final profile in generator.profiles) {
-        ref.read(executionStatusProvider.notifier).setStatus('Running: ${profile.name}');
-        await Future.delayed(const Duration(milliseconds: 300));
-        
-        final scaleResults = <ScaleResult>[
-          ScaleResult(n: 100, timeMs: 1, verdict: Verdict.safe),
-          ScaleResult(n: 500, timeMs: 3, verdict: Verdict.safe),
-          ScaleResult(n: 1000, timeMs: 5, verdict: Verdict.safe),
-          ScaleResult(n: 5000, timeMs: 25, verdict: Verdict.safe),
-          ScaleResult(n: 10000, timeMs: 52, verdict: Verdict.safe),
-          ScaleResult(n: 50000, timeMs: 260, verdict: Verdict.safe),
-          ScaleResult(n: 100000, timeMs: 530, verdict: Verdict.safe),
-        ];
-
-        final profileResult = ProfileResult(
-          profileName: profile.name,
-          description: profile.description,
-          scaleResults: scaleResults,
-          worstVerdict: Verdict.safe,
+    final bruteCases = <Map<String, dynamic>>[];
+    if (bruteCode.trim().isNotEmpty && profiles.isNotEmpty) {
+      final item = profiles.first;
+      for (var i = 1; i <= bruteCasesCount; i++) {
+        final n = i;
+        final local = Map<String, VariableInfo>.from(constraints)
+          ..['n'] = VariableInfo(name: 'n', minVal: 1, maxVal: n);
+        local['t'] = VariableInfo(
+          name: 't',
+          minVal: 1,
+          maxVal: i,
+          isTestCaseCount: true,
         );
-
-        ref.read(runResultsProvider.notifier).addResult(profileResult);
+        bruteCases.add({
+          'n': n,
+          'input': item.generator.generate(item.profile, local),
+        });
       }
     }
+    return {
+      'solutionCode': code,
+      if (bruteCode.trim().isNotEmpty) 'bruteCode': bruteCode,
+      'profiles': casesByProfile,
+      if (bruteCases.isNotEmpty) 'bruteCases': bruteCases,
+      'timeLimitSeconds': timeLimitSeconds,
+    };
+  }
 
-    if (bruteEnabled && bruteCode.trim().isNotEmpty) {
-      ref.read(executionStatusProvider.notifier).setStatus('Running Demo Brute Force...');
-      await Future.delayed(const Duration(seconds: 1));
-      ref.read(bruteForceResultStateProvider.notifier).setResult(
-        const BruteForceResult(
-          mismatches: [],
-          roundsCompleted: 1000,
-          verdict: Verdict.safe,
-        ),
+  Future<void> _runWeb(Map<String, dynamic> payload) async {
+    final api = WebRunApi();
+    ref
+        .read(executionStatusProvider.notifier)
+        .setStatus('Submitting run to secure C++ runner…');
+    final started = await api.startRun(payload);
+    final id = started['id'] as String;
+    while (mounted) {
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      final run = await api.getRun(id);
+      final status = run['status'] as String? ?? 'unknown';
+      final progress = run['progress'] ?? 0;
+      final total = run['total'] ?? 0;
+      ref
+          .read(executionStatusProvider.notifier)
+          .setStatus('Runner $status: $progress/$total submissions');
+      final rawResults = run['results'];
+      if (rawResults is List) {
+        ref
+            .read(runResultsProvider.notifier)
+            .setResults(
+              rawResults
+                  .cast<Map>()
+                  .map<ProfileResult>(_profileResultFromJson)
+                  .toList(),
+            );
+      }
+      if (run['bruteForceResult'] is Map) {
+        final brute = _bruteForceResultFromJson(
+          (run['bruteForceResult'] as Map).cast<String, dynamic>(),
+        );
+        ref.read(bruteForceResultStateProvider.notifier).setResult(brute);
+      }
+      if (status == 'completed') {
+        ref.read(executionStatusProvider.notifier).setStatus('Done');
+        return;
+      }
+      if (status == 'failed') throw Exception(run['error'] ?? 'Runner failed.');
+    }
+  }
+
+  ProfileResult _profileResultFromJson(Map raw) {
+    final value = raw.cast<String, dynamic>();
+    final scales = (value['scaleResults'] as List).map((item) {
+      final scale = (item as Map).cast<String, dynamic>();
+      return ScaleResult(
+        n: scale['n'] as int,
+        timeMs: scale['timeMs'] as int? ?? 0,
+        verdict: _verdictFromString(scale['verdict'] as String? ?? 'crash'),
+        errorMsg: scale['errorMsg'] as String?,
+        breakingInput: scale['breakingInput'] as String?,
+        memoryKb: scale['memoryKb'] as int?,
+        inputTruncated: scale['breakingInputTruncated'] as bool? ?? false,
       );
-    }
-
-    ref.read(executionStatusProvider.notifier).setStatus('Demo Mode Finished ✓');
-    ref.read(isRunningProvider.notifier).setRunning(false);
+    }).toList();
+    return ProfileResult(
+      profileName: value['profileName'] as String,
+      description: value['description'] as String? ?? '',
+      scaleResults: scales,
+      worstVerdict: _verdictFromString(
+        value['worstVerdict'] as String? ?? 'crash',
+      ),
+    );
   }
 
-  int _verdictSeverity(Verdict v) {
-    switch (v) {
-      case Verdict.safe:
-        return 0;
-      case Verdict.risky:
-        return 1;
-      case Verdict.tle:
-        return 2;
-      case Verdict.wrongAnswer:
-        return 3;
-      case Verdict.memoryLimit:
-        return 4;
-      case Verdict.crash:
-        return 5;
-      case Verdict.compilationError:
-        return 6;
-    }
+  BruteForceResult _bruteForceResultFromJson(Map<String, dynamic> value) {
+    final mismatches = (value['mismatches'] as List? ?? const []).map((item) {
+      final mismatch = (item as Map).cast<String, dynamic>();
+      return Mismatch(
+        input: mismatch['input'] as String? ?? '',
+        outputA: mismatch['outputA'] as String? ?? '',
+        outputB: mismatch['outputB'] as String? ?? '',
+        roundNumber: mismatch['roundNumber'] as int? ?? 0,
+      );
+    }).toList();
+    return BruteForceResult(
+      mismatches: mismatches,
+      roundsCompleted: value['roundsCompleted'] as int? ?? 0,
+      verdict: _verdictFromString(value['verdict'] as String? ?? 'safe'),
+      errorMessage: value['errorMessage'] as String?,
+    );
   }
+
+  Verdict _verdictFromString(String value) => Verdict.values.firstWhere(
+    (item) => item.name == value,
+    orElse: () => Verdict.crash,
+  );
+
+  Future<bool> _confirmWebRun(int estimated, int submissionLimit) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Run C++ tests on the web?'),
+          content: Text(
+            '$estimated Judge0 submissions are estimated for this run (maximum $submissionLimit). Your C++ code and generated inputs are sent to the execution provider.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Run tests'),
+            ),
+          ],
+        ),
+      ) ??
+      false;
 
   void _showSnack(String msg) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(msg)));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
   // ---------------------------------------------------------------------------
@@ -327,9 +475,15 @@ class _EditorPanelState extends ConsumerState<EditorPanel>
   @override
   Widget build(BuildContext context) {
     final selectedCategories = ref.watch(selectedCategoriesProvider);
+    final selectedProfiles = ref.watch(selectedProfilesProvider);
+    final currentCode = ref.watch(codeInputProvider);
+    final profileCategories = {
+      ...selectedCategories,
+      ...CategorySelector.autoSelectCategories(currentCode),
+    };
     final isRunning = ref.watch(isRunningProvider);
     final bruteEnabled = ref.watch(bruteForceEnabledProvider);
-    final timeLimitSec = ref.watch(timeLimitSecondsProvider);
+    final timeLimitSec = ref.watch(timeLimitProvider);
 
     return Container(
       color: const Color(0xFF1E1E1E),
@@ -344,7 +498,10 @@ class _EditorPanelState extends ConsumerState<EditorPanel>
               indicatorColor: const Color(0xFF6C8EBF),
               labelColor: Colors.white,
               unselectedLabelColor: Colors.white38,
-              labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              labelStyle: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
               tabs: const [
                 Tab(text: 'Solution'),
                 Tab(text: 'Brute Force'),
@@ -379,9 +536,10 @@ class _EditorPanelState extends ConsumerState<EditorPanel>
             child: Text(
               'Constraints',
               style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white70),
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: Colors.white70,
+              ),
             ),
           ),
           Container(
@@ -412,9 +570,10 @@ class _EditorPanelState extends ConsumerState<EditorPanel>
             child: Text(
               'DSA Categories',
               style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white70),
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: Colors.white70,
+              ),
             ),
           ),
           SizedBox(
@@ -427,8 +586,7 @@ class _EditorPanelState extends ConsumerState<EditorPanel>
                 children: _categories.map((cat) {
                   final isSelected = selectedCategories.contains(cat);
                   return FilterChip(
-                    label: Text(cat,
-                        style: const TextStyle(fontSize: 12)),
+                    label: Text(cat, style: const TextStyle(fontSize: 12)),
                     selected: isSelected,
                     onSelected: (_) {
                       ref
@@ -444,8 +602,9 @@ class _EditorPanelState extends ConsumerState<EditorPanel>
                     ),
                     backgroundColor: const Color(0xFF2A2A2A),
                     labelStyle: TextStyle(
-                      color:
-                          isSelected ? const Color(0xFF6C8EBF) : Colors.white70,
+                      color: isSelected
+                          ? const Color(0xFF6C8EBF)
+                          : Colors.white70,
                     ),
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                   );
@@ -454,45 +613,108 @@ class _EditorPanelState extends ConsumerState<EditorPanel>
             ),
           ),
 
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Profiles (no selection runs all)',
+                    style: TextStyle(fontSize: 12, color: Colors.white70),
+                  ),
+                ),
+                TextButton(
+                  onPressed: selectedProfiles.isEmpty
+                      ? null
+                      : () =>
+                            ref.read(selectedProfilesProvider.notifier).clear(),
+                  child: const Text('All'),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(
+            height: 76,
+            child: profileCategories.isEmpty
+                ? const Center(
+                    child: Text(
+                      'Choose a category or enter code to infer profiles.',
+                      style: TextStyle(color: Colors.white38, fontSize: 11),
+                    ),
+                  )
+                : SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                    child: Wrap(
+                      spacing: 5,
+                      runSpacing: 3,
+                      children: profileCategories.expand<Widget>((
+                        String category,
+                      ) {
+                        final generator = _generatorRegistry[category];
+                        if (generator == null) return <Widget>[];
+                        return generator.profiles.map<Widget>((profile) {
+                          final key = '$category::${profile.name}';
+                          final selected = selectedProfiles.contains(key);
+                          return FilterChip(
+                            label: Text(
+                              profile.name,
+                              style: const TextStyle(fontSize: 10),
+                            ),
+                            selected: selected,
+                            onSelected: (_) => ref
+                                .read(selectedProfilesProvider.notifier)
+                                .toggleProfile(key),
+                            visualDensity: VisualDensity.compact,
+                          );
+                        });
+                      }).toList(),
+                    ),
+                  ),
+          ),
+
           // Options row: time limit + brute toggle
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-            child: Row(
+            child: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
               children: [
                 // Time limit
-                const Text('TL:',
-                    style: TextStyle(color: Colors.white54, fontSize: 12)),
-                const SizedBox(width: 6),
-                DropdownButton<int>(
+                const Text(
+                  'TL:',
+                  style: TextStyle(color: Colors.white54, fontSize: 12),
+                ),
+                const SizedBox(width: 2),
+                DropdownButton<double>(
                   value: timeLimitSec,
                   dropdownColor: const Color(0xFF2A2A2A),
-                  style: const TextStyle(
-                      color: Colors.white70, fontSize: 12),
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
                   underline: const SizedBox(),
-                  items: [1, 2, 3, 4, 5]
-                      .map((s) => DropdownMenuItem(
-                            value: s,
-                            child: Text('${s}s'),
-                          ))
-                      .toList(),
+                  items:
+                      List.generate(50, (i) => (i + 1) * 0.1) // 0.1 to 5.0
+                          .map(
+                            (s) => DropdownMenuItem(
+                              value: double.parse(s.toStringAsFixed(1)),
+                              child: Text('${s.toStringAsFixed(1)}s'),
+                            ),
+                          )
+                          .toList(),
                   onChanged: (val) {
                     if (val != null) {
-                      ref
-                          .read(timeLimitSecondsProvider.notifier)
-                          .setLimit(val);
+                      ref.read(timeLimitProvider.notifier).setLimit(val);
                     }
                   },
                 ),
-                const SizedBox(width: 16),
+                const SizedBox(width: 8),
                 // Brute force toggle
-                const Text('Brute Force:',
-                    style: TextStyle(color: Colors.white54, fontSize: 12)),
+                const Text(
+                  'Brute Force:',
+                  style: TextStyle(color: Colors.white54, fontSize: 12),
+                ),
                 Switch(
                   value: bruteEnabled,
                   onChanged: (_) {
-                    ref
-                        .read(bruteForceEnabledProvider.notifier)
-                        .toggle();
+                    ref.read(bruteForceEnabledProvider.notifier).toggle();
                   },
                   activeColor: const Color(0xFF6C8EBF),
                 ),
@@ -537,7 +759,9 @@ class _EditorPanelState extends ConsumerState<EditorPanel>
                     : const Text(
                         '▶  RUN STRESS TEST',
                         style: TextStyle(
-                            fontSize: 15, fontWeight: FontWeight.bold),
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
               ),
             ),

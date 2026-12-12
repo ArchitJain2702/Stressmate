@@ -31,14 +31,22 @@ int main() {
 
         expect(output.isNotEmpty, true, reason: 'Output should not be empty');
 
-        expect(stopwatch.elapsedMilliseconds < 500, true,
-            reason: 'Generation took \${stopwatch.elapsedMilliseconds}ms, which is > 500ms');
+        expect(
+          stopwatch.elapsedMilliseconds < 500,
+          true,
+          reason:
+              'Generation took \${stopwatch.elapsedMilliseconds}ms, which is > 500ms',
+        );
 
         final result = await engine.compileAndRun(
           cppCode: cppCode,
           stdinContent: output,
         );
-        expect(result.success, true, reason: 'C++ execution failed: \${result.error}');
+        expect(
+          result.success,
+          true,
+          reason: 'C++ execution failed: \${result.error}',
+        );
         expect(result.output, 'Success');
       });
     }

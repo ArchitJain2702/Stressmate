@@ -8,7 +8,12 @@ void main() {
     final generator = ArraysGenerator();
     final constraints = {
       'n': const VariableInfo(name: 'n', minVal: 1, maxVal: 100000),
-      'a': const VariableInfo(name: 'a', minVal: 1, maxVal: 1000000000, isArray: true),
+      'a': const VariableInfo(
+        name: 'a',
+        minVal: 1,
+        maxVal: 1000000000,
+        isArray: true,
+      ),
     };
     final engine = MinimalExecutionEngine();
 
@@ -45,18 +50,30 @@ int main() {
         // Arrays format: line 1 = n, line 2 = array elements
         expect(lines.length, 2, reason: 'Should have exactly 2 lines');
         final elements = lines[1].trim().split(' ');
-        expect(elements.length, 100000, reason: 'Should have exactly n elements');
+        expect(
+          elements.length,
+          100000,
+          reason: 'Should have exactly n elements',
+        );
 
         // 4. Completes under 500ms at n=100000
-        expect(stopwatch.elapsedMilliseconds < 500, true,
-            reason: 'Generation took \${stopwatch.elapsedMilliseconds}ms, which is > 500ms');
+        expect(
+          stopwatch.elapsedMilliseconds < 500,
+          true,
+          reason:
+              'Generation took \${stopwatch.elapsedMilliseconds}ms, which is > 500ms',
+        );
 
         // 5. Test against compiled C++
         final result = await engine.compileAndRun(
           cppCode: cppCode,
           stdinContent: output,
         );
-        expect(result.success, true, reason: 'C++ execution failed: \${result.error}');
+        expect(
+          result.success,
+          true,
+          reason: 'C++ execution failed: \${result.error}',
+        );
         expect(result.output, 'Success: 100000');
       });
     }

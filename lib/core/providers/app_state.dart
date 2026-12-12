@@ -4,7 +4,7 @@ import '../services/constraint_parser.dart';
 import '../services/static_scanner.dart';
 import '../services/complexity_fitter.dart';
 import '../services/verdict_system.dart';
-import '../services/brute_force_comparator.dart';
+import '../models/brute_force_result.dart';
 
 part 'app_state.g.dart';
 
@@ -12,7 +12,7 @@ part 'app_state.g.dart';
 // Phase 1–3 providers (unchanged)
 // ---------------------------------------------------------------------------
 
-@riverpod
+@Riverpod(keepAlive: true)
 class CodeInput extends _$CodeInput {
   @override
   String build() => '';
@@ -20,7 +20,7 @@ class CodeInput extends _$CodeInput {
   void updateCode(String code) => state = code;
 }
 
-@riverpod
+@Riverpod(keepAlive: true)
 class ConstraintInput extends _$ConstraintInput {
   @override
   String build() => '';
@@ -33,7 +33,11 @@ class ParsedConstraints extends _$ParsedConstraints {
   @override
   Map<String, VariableInfo> build() {
     final raw = ref.watch(constraintInputProvider);
-    return ConstraintParser().parse(raw);
+    try {
+      return ConstraintParser().parse(raw);
+    } on FormatException {
+      return const {};
+    }
   }
 }
 
@@ -49,6 +53,22 @@ class SelectedCategories extends _$SelectedCategories {
       state = {...state, category};
     }
   }
+}
+
+@riverpod
+class SelectedProfiles extends _$SelectedProfiles {
+  @override
+  Set<String> build() => {};
+
+  void toggleProfile(String profileKey) {
+    if (state.contains(profileKey)) {
+      state = {...state}..remove(profileKey);
+    } else {
+      state = {...state, profileKey};
+    }
+  }
+
+  void clear() => state = {};
 }
 
 @riverpod
@@ -74,17 +94,17 @@ class ScanFindings extends _$ScanFindings {
 // Phase 6 providers
 // ---------------------------------------------------------------------------
 
-/// Holds the time limit chosen by the user (in seconds). Default: 2s.
+/// Holds the time limit chosen by the user (in seconds). Default: 2.0s.
 @riverpod
-class TimeLimitSeconds extends _$TimeLimitSeconds {
+class TimeLimit extends _$TimeLimit {
   @override
-  int build() => 2;
+  double build() => 2.0;
 
-  void setLimit(int seconds) => state = seconds;
+  void setLimit(double seconds) => state = seconds;
 }
 
 /// Holds the brute-force code entered by the user.
-@riverpod
+@Riverpod(keepAlive: true)
 class BruteCode extends _$BruteCode {
   @override
   String build() => '';
@@ -136,7 +156,7 @@ class BruteForceResultState extends _$BruteForceResultState {
 VerdictDetails computedVerdict(ComputedVerdictRef ref) {
   final results = ref.watch(runResultsProvider);
   final bfResult = ref.watch(bruteForceResultStateProvider);
-  final timeLimitSec = ref.watch(timeLimitSecondsProvider);
+  final timeLimitSec = ref.watch(timeLimitProvider);
 
   if (results.isEmpty) {
     return const VerdictDetails(
@@ -145,10 +165,22 @@ VerdictDetails computedVerdict(ComputedVerdictRef ref) {
     );
   }
 
+  final constraints = ref.watch(parsedConstraintsProvider);
+  final maxN = constraints['n']?.maxVal ?? 0;
+
+  int? extrapolatedTimeMs;
+  if (maxN > 0) {
+    final fit = ref.watch(computedComplexityProvider);
+    if (fit != null && fit.isClear) {
+      extrapolatedTimeMs = ComplexityFitter().extrapolate(fit, maxN).round();
+    }
+  }
+
   return VerdictSystem().computeVerdict(
     profileResults: results,
-    timeLimit: Duration(seconds: timeLimitSec),
+    timeLimit: Duration(milliseconds: (timeLimitSec * 1000).round()),
     hasBruteForceErrors: bfResult?.hasMismatches ?? false,
+    extrapolatedTimeMs: extrapolatedTimeMs,
   );
 }
 

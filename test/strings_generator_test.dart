@@ -38,16 +38,28 @@ int main() {
         final lines = output.trim().split('\n');
         // First line is either `n` or `n m`
         final firstLine = lines[0].trim().split(' ');
-        expect(firstLine[0], '100000', reason: 'First token of first line should be exactly n');
+        expect(
+          firstLine[0],
+          '100000',
+          reason: 'First token of first line should be exactly n',
+        );
 
-        expect(stopwatch.elapsedMilliseconds < 500, true,
-            reason: 'Generation took \${stopwatch.elapsedMilliseconds}ms, which is > 500ms');
+        expect(
+          stopwatch.elapsedMilliseconds < 500,
+          true,
+          reason:
+              'Generation took \${stopwatch.elapsedMilliseconds}ms, which is > 500ms',
+        );
 
         final result = await engine.compileAndRun(
           cppCode: cppCode,
           stdinContent: output,
         );
-        expect(result.success, true, reason: 'C++ execution failed: \${result.error}');
+        expect(
+          result.success,
+          true,
+          reason: 'C++ execution failed: \${result.error}',
+        );
         expect(result.output, 'Success');
       });
     }

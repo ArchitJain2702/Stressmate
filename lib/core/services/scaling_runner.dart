@@ -1,34 +1,37 @@
 import 'dart:io';
 import 'package:path/path.dart' as p;
-import 'package:flutter/foundation.dart';
+import 'dart:async';
 import '../models/scale_result.dart';
 import 'generators/base_generator.dart';
 import 'constraint_parser.dart';
 
 class ScalingRunner {
-  final List<int> scalePoints = [100, 500, 1000, 5000, 10000, 50000, 100000, 500000, 1000000];
-  
+  final List<int> scalePoints = [
+    100,
+    500,
+    1000,
+    5000,
+    10000,
+    50000,
+    100000,
+    500000,
+    1000000,
+  ];
+
   // Compiles code and returns the temporary directory holding the executable.
   // Throws an exception if compilation fails.
   Future<Directory> compileCode(String cppCode) async {
-    if (kIsWeb) {
-      throw Exception('Subprocess execution is not supported on the Web.');
-    }
-
     final tempDir = Directory.systemTemp.createTempSync('stressmate_exec_');
     final cppFile = File(p.join(tempDir.path, 'solution.cpp'));
     final execFile = File(p.join(tempDir.path, 'solution.out'));
 
     await cppFile.writeAsString(cppCode);
 
-    final compileResult = await Process.run(
-      'g++',
-      ['-std=c++17', '-O2', cppFile.path, '-o', execFile.path],
-    );
+    final compileResult = await _runCompiler(cppFile.path, execFile.path);
 
     if (compileResult.exitCode != 0) {
       cleanup(tempDir);
-      throw Exception('Compilation Error:\n\${compileResult.stderr}');
+      throw Exception('Compilation Error:\n${compileResult.stderr}');
     }
 
     // We don't need the cpp file anymore
@@ -56,14 +59,14 @@ class ScalingRunner {
     required Map<String, VariableInfo> constraints,
     required Duration timeLimit,
   }) async* {
-    if (kIsWeb) {
-      yield ScaleResult(n: 0, timeMs: 0, verdict: Verdict.compilationError, errorMsg: 'Web Demo Mode Not Implemented Yet');
-      return;
-    }
-
     final execFile = File(p.join(execDir.path, 'solution.out'));
     if (!execFile.existsSync()) {
-      yield ScaleResult(n: 0, timeMs: 0, verdict: Verdict.compilationError, errorMsg: 'Executable not found.');
+      yield ScaleResult(
+        n: 0,
+        timeMs: 0,
+        verdict: Verdict.compilationError,
+        errorMsg: 'Executable not found.',
+      );
       return;
     }
 
@@ -77,9 +80,9 @@ class ScalingRunner {
       // Generate input for this n
       final Map<String, VariableInfo> localConstraints = Map.from(constraints);
       localConstraints['n'] = VariableInfo(name: 'n', minVal: 1, maxVal: n);
-      
+
       final input = generator.generate(profile, localConstraints);
-      
+
       // Run the process 3 times and take median time
       List<int> runTimes = [];
       bool stoppedEarly = false;
@@ -92,17 +95,44 @@ class ScalingRunner {
         await process.stdin.close();
 
         bool didTimeout = false;
-        // Hard wall-clock timeout = time_limit * 1.5
-        final timeoutFuture = Future.delayed(timeLimit * 1.5, () {
+        bool exceededOutput = false;
+        final output = StringBuffer();
+        final stderr = StringBuffer();
+        var outputBytes = 0;
+        const outputLimit = 1024 * 1024;
+        final stdoutDone = Completer<void>();
+        final stderrDone = Completer<void>();
+        process.stdout
+            .transform(const SystemEncoding().decoder)
+            .listen(
+              (chunk) {
+                outputBytes += chunk.length;
+                if (outputBytes > outputLimit) {
+                  exceededOutput = true;
+                  process.kill();
+                } else {
+                  output.write(chunk);
+                }
+              },
+              onDone: stdoutDone.complete,
+              onError: stdoutDone.completeError,
+            );
+        process.stderr
+            .transform(const SystemEncoding().decoder)
+            .listen(
+              (chunk) {
+                if (stderr.length < outputLimit) stderr.write(chunk);
+              },
+              onDone: stderrDone.complete,
+              onError: stderrDone.completeError,
+            );
+        final timeoutTimer = Timer(timeLimit * 1.5, () {
           didTimeout = true;
           process.kill();
         });
-
-        final stderrFuture = process.stderr.transform(const SystemEncoding().decoder).join();
-        final exitCode = await Future.any([
-          process.exitCode,
-          timeoutFuture.then((_) => -1),
-        ]);
+        final exitCode = await process.exitCode;
+        timeoutTimer.cancel();
+        await Future.wait([stdoutDone.future, stderrDone.future]);
 
         stopwatch.stop();
 
@@ -118,13 +148,24 @@ class ScalingRunner {
           break;
         }
 
-        if (exitCode != 0) {
-          final errStr = await stderrFuture;
+        if (exceededOutput) {
           earlyResult = ScaleResult(
             n: n,
             timeMs: stopwatch.elapsedMilliseconds,
             verdict: Verdict.crash,
-            errorMsg: 'Runtime Error (Exit Code: $exitCode)\n$errStr',
+            errorMsg: 'Output Limit Exceeded (1 MB).',
+            breakingInput: input,
+          );
+          stoppedEarly = true;
+          break;
+        }
+
+        if (exitCode != 0) {
+          earlyResult = ScaleResult(
+            n: n,
+            timeMs: stopwatch.elapsedMilliseconds,
+            verdict: Verdict.crash,
+            errorMsg: 'Runtime Error (Exit Code: $exitCode)\n$stderr',
             breakingInput: input,
           );
           stoppedEarly = true;
@@ -133,7 +174,7 @@ class ScalingRunner {
 
         // Add to runtimes
         runTimes.add(stopwatch.elapsedMilliseconds);
-        
+
         // If it was already way over the time limit (but didn't hit 1.5x hard timeout), we can treat it as TLE
         if (stopwatch.elapsedMilliseconds > timeLimit.inMilliseconds) {
           earlyResult = ScaleResult(
@@ -167,12 +208,31 @@ class ScalingRunner {
         );
         return; // Stop this profile
       } else {
-        yield ScaleResult(
-          n: n,
-          timeMs: medianTime,
-          verdict: Verdict.safe,
-        );
+        yield ScaleResult(n: n, timeMs: medianTime, verdict: Verdict.safe);
       }
     }
+  }
+
+  Future<ProcessResult> _runCompiler(String cppPath, String outputPath) async {
+    final process = await Process.start('g++', [
+      '-std=c++17',
+      '-O2',
+      cppPath,
+      '-o',
+      outputPath,
+    ]);
+    final stdout = process.stdout
+        .transform(const SystemEncoding().decoder)
+        .join();
+    final stderr = process.stderr
+        .transform(const SystemEncoding().decoder)
+        .join();
+    final timer = Timer(const Duration(seconds: 30), process.kill);
+    final exitCode = await process.exitCode;
+    final timedOut = !timer.isActive;
+    timer.cancel();
+    final streams = await Future.wait([stdout, stderr]);
+    if (timedOut) throw Exception('Compilation timed out after 30 seconds.');
+    return ProcessResult(process.pid, exitCode, streams[0], streams[1]);
   }
 }

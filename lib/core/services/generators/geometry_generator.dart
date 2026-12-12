@@ -4,32 +4,62 @@ import 'base_generator.dart';
 
 class GeometryGenerator extends AdversarialGenerator {
   GeometryGenerator()
-      : super(
-          categoryName: 'Geometry',
-          profiles: [
-            AdversarialProfile(name: 'All Collinear', description: 'Algorithms counting collinear as hull vertices over-count.'),
-            AdversarialProfile(name: 'All on Circle (Hull Stress)', description: 'Max hull size=n. O(n^2) Jarvis TLEs.'),
-            AdversarialProfile(name: 'Duplicate Points', description: 'Tests degenerate: no division by zero, no empty hull.'),
-            AdversarialProfile(name: 'Boundary Overflow Test', description: 'Cross product x1*y2-x2*y1 exceeds double. Use __int128.'),
-            AdversarialProfile(name: 'Random Large Coords', description: 'Average case geometry performance.'),
-            AdversarialProfile(name: 'Clustered Points', description: 'Closest pair distance~0. Tests precision handling.'),
-            AdversarialProfile(name: 'Line Intersection Stress', description: 'Naive O(h*v). Sweep line O((n+k)log n).'),
-            AdversarialProfile(name: 'Point in Polygon Boundary', description: 'Ray casting has edge cases exactly on boundary.'),
-          ],
-        );
+    : super(
+        categoryName: 'Geometry',
+        profiles: [
+          AdversarialProfile(
+            name: 'All Collinear',
+            description:
+                'Algorithms counting collinear as hull vertices over-count.',
+          ),
+          AdversarialProfile(
+            name: 'All on Circle (Hull Stress)',
+            description: 'Max hull size=n. O(n^2) Jarvis TLEs.',
+          ),
+          AdversarialProfile(
+            name: 'Duplicate Points',
+            description:
+                'Tests degenerate: no division by zero, no empty hull.',
+          ),
+          AdversarialProfile(
+            name: 'Boundary Overflow Test',
+            description:
+                'Cross product x1*y2-x2*y1 exceeds double. Use __int128.',
+          ),
+          AdversarialProfile(
+            name: 'Random Large Coords',
+            description: 'Average case geometry performance.',
+          ),
+          AdversarialProfile(
+            name: 'Clustered Points',
+            description: 'Closest pair distance~0. Tests precision handling.',
+          ),
+          AdversarialProfile(
+            name: 'Line Intersection Stress',
+            description: 'Naive O(h*v). Sweep line O((n+k)log n).',
+          ),
+          AdversarialProfile(
+            name: 'Point in Polygon Boundary',
+            description: 'Ray casting has edge cases exactly on boundary.',
+          ),
+        ],
+      );
 
   @override
-  String generate(AdversarialProfile profile, Map<String, VariableInfo> constraints) {
+  String generate(
+    AdversarialProfile profile,
+    Map<String, VariableInfo> constraints,
+  ) {
     int n = constraints['n']?.maxVal ?? 100000;
     final buffer = StringBuffer();
     final rng = Random(42);
-    
+
     switch (profile.name) {
       case 'All Collinear':
         buffer.writeln('$n');
         for (int i = 1; i <= n; i++) buffer.writeln('$i $i');
         break;
-        
+
       case 'All on Circle (Hull Stress)':
         buffer.writeln('$n');
         for (int i = 0; i < n; i++) {
@@ -39,25 +69,25 @@ class GeometryGenerator extends AdversarialGenerator {
           buffer.writeln('$x $y');
         }
         break;
-        
+
       case 'Duplicate Points':
         buffer.writeln('$n');
         for (int i = 0; i < n; i++) buffer.writeln('42 42');
         break;
-        
+
       case 'Boundary Overflow Test':
         buffer.writeln('$n');
         List<String> pts = [
           '1000000000 1000000000',
           '-1000000000 1000000000',
           '1000000000 -1000000000',
-          '-1000000000 -1000000000'
+          '-1000000000 -1000000000',
         ];
         for (int i = 0; i < n; i++) {
           buffer.writeln(pts[i % 4]);
         }
         break;
-        
+
       case 'Random Large Coords':
         buffer.writeln('$n');
         for (int i = 0; i < n; i++) {
@@ -67,11 +97,14 @@ class GeometryGenerator extends AdversarialGenerator {
           buffer.writeln('$x $y');
         }
         break;
-        
+
       case 'Clustered Points':
         buffer.writeln('$n');
         int numClusters = max(1, n ~/ 5);
-        List<List<int>> centers = List.generate(numClusters, (_) => [rng.nextInt(201) - 100, rng.nextInt(201) - 100]);
+        List<List<int>> centers = List.generate(
+          numClusters,
+          (_) => [rng.nextInt(201) - 100, rng.nextInt(201) - 100],
+        );
         for (int i = 0; i < n; i++) {
           var c = centers[i % numClusters];
           // Points within radius 1
@@ -80,7 +113,7 @@ class GeometryGenerator extends AdversarialGenerator {
           buffer.writeln('${(c[0] + dx).round()} ${(c[1] + dy).round()}');
         }
         break;
-        
+
       case 'Line Intersection Stress':
         int h = n ~/ 2;
         int v = n - h;
@@ -92,7 +125,7 @@ class GeometryGenerator extends AdversarialGenerator {
           buffer.writeln('$i 0 $i ${n}');
         }
         break;
-        
+
       case 'Point in Polygon Boundary':
         // Regular n-gon
         int pts = min(n ~/ 2, 1000);
@@ -119,15 +152,17 @@ class GeometryGenerator extends AdversarialGenerator {
             int y2 = (1000000 * sin(a2)).round();
             buffer.writeln('${(x1 + x2) ~/ 2} ${(y1 + y2) ~/ 2}');
           } else {
-            buffer.writeln('${rng.nextInt(2000000) - 1000000} ${rng.nextInt(2000000) - 1000000}');
+            buffer.writeln(
+              '${rng.nextInt(2000000) - 1000000} ${rng.nextInt(2000000) - 1000000}',
+            );
           }
         }
         break;
-        
+
       default:
         buffer.writeln('0');
     }
-    
+
     return buffer.toString();
   }
 }

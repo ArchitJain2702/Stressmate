@@ -4,24 +4,48 @@ import 'base_generator.dart';
 
 class GraphsWeightedGenerator extends AdversarialGenerator {
   GraphsWeightedGenerator()
-      : super(
-          categoryName: 'Graphs (Weighted)',
-          profiles: [
-            AdversarialProfile(name: 'All Same Weight', description: 'Dijkstra overkill — BFS sufficient.'),
-            AdversarialProfile(name: 'Strictly Increasing Weights', description: 'Greedy correctness on monotone weights.'),
-            AdversarialProfile(name: 'Negative Edges No Cycle', description: 'KILLS DIJKSTRA: Wrong answer with negative edges.'),
-            AdversarialProfile(name: 'Negative Cycle Present', description: 'Tests negative cycle detection.'),
-            AdversarialProfile(name: 'Zero Weight Edges', description: '0-1 BFS optimal.'),
-            AdversarialProfile(name: 'Max Weight Overflow', description: 'KILLS: dist[u]+w overflows int.'),
-            AdversarialProfile(name: 'Prim MST Adversarial', description: 'Prim O(V^2) vs Prim+PQ O(E log V).'),
-          ],
-        );
+    : super(
+        categoryName: 'Graphs (Weighted)',
+        profiles: [
+          AdversarialProfile(
+            name: 'All Same Weight',
+            description: 'Dijkstra overkill — BFS sufficient.',
+          ),
+          AdversarialProfile(
+            name: 'Strictly Increasing Weights',
+            description: 'Greedy correctness on monotone weights.',
+          ),
+          AdversarialProfile(
+            name: 'Negative Edges No Cycle',
+            description: 'KILLS DIJKSTRA: Wrong answer with negative edges.',
+          ),
+          AdversarialProfile(
+            name: 'Negative Cycle Present',
+            description: 'Tests negative cycle detection.',
+          ),
+          AdversarialProfile(
+            name: 'Zero Weight Edges',
+            description: '0-1 BFS optimal.',
+          ),
+          AdversarialProfile(
+            name: 'Max Weight Overflow',
+            description: 'KILLS: dist[u]+w overflows int.',
+          ),
+          AdversarialProfile(
+            name: 'Prim MST Adversarial',
+            description: 'Prim O(V^2) vs Prim+PQ O(E log V).',
+          ),
+        ],
+      );
 
   @override
-  String generate(AdversarialProfile profile, Map<String, VariableInfo> constraints) {
+  String generate(
+    AdversarialProfile profile,
+    Map<String, VariableInfo> constraints,
+  ) {
     int n = constraints['n']?.maxVal ?? 100000;
     final buffer = StringBuffer();
-    
+
     switch (profile.name) {
       case 'All Same Weight':
         n = min(n, 50000);
@@ -39,7 +63,7 @@ class GraphsWeightedGenerator extends AdversarialGenerator {
         buffer.writeln('$n ${edges.length}');
         for (final e in edges) buffer.writeln(e);
         break;
-        
+
       case 'Strictly Increasing Weights':
         int m = n - 1;
         buffer.writeln('$n $m');
@@ -47,7 +71,7 @@ class GraphsWeightedGenerator extends AdversarialGenerator {
           buffer.writeln('$i ${i + 1} ${i + 1}');
         }
         break;
-        
+
       case 'Negative Edges No Cycle':
         // DAG (edges only lower->higher index)
         int m = n - 1;
@@ -62,7 +86,7 @@ class GraphsWeightedGenerator extends AdversarialGenerator {
           }
         }
         break;
-        
+
       case 'Negative Cycle Present':
         n = max(n, 3);
         int m = n;
@@ -76,7 +100,7 @@ class GraphsWeightedGenerator extends AdversarialGenerator {
           buffer.writeln('$i ${i + 1} 1');
         }
         break;
-        
+
       case 'Zero Weight Edges':
         int m = n - 1;
         buffer.writeln('$n $m');
@@ -90,7 +114,7 @@ class GraphsWeightedGenerator extends AdversarialGenerator {
           }
         }
         break;
-        
+
       case 'Max Weight Overflow':
         int m = n - 1;
         buffer.writeln('$n $m');
@@ -98,7 +122,7 @@ class GraphsWeightedGenerator extends AdversarialGenerator {
           buffer.writeln('$i ${i + 1} 1000000000');
         }
         break;
-        
+
       case 'Prim MST Adversarial':
         n = min(n, 1500);
         final edges = <String>[];
@@ -114,11 +138,11 @@ class GraphsWeightedGenerator extends AdversarialGenerator {
         buffer.writeln('$n ${edges.length}');
         for (final e in edges) buffer.writeln(e);
         break;
-        
+
       default:
         buffer.writeln('$n 0');
     }
-    
+
     return buffer.toString();
   }
 }

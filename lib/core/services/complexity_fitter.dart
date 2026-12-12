@@ -21,9 +21,9 @@ enum ComplexityClass {
 
 class FitResult {
   final ComplexityClass complexityClass;
-  final double r2;       // coefficient of determination [0,1]
+  final double r2; // coefficient of determination [0,1]
   final double constant; // fitted constant c such that t ≈ c * f(n)
-  final bool isClear;    // false when R² < 0.90
+  final bool isClear; // false when R² < 0.90
 
   const FitResult({
     required this.complexityClass,
@@ -44,8 +44,17 @@ class ComplexityFitter {
 
   /// Fits all complexity classes and returns the best-fit result.
   FitResult fit(List<int> ns, List<double> timesMs) {
-    assert(ns.length == timesMs.length);
-    assert(ns.isNotEmpty);
+    if (ns.length != timesMs.length || ns.isEmpty) {
+      throw ArgumentError(
+        'Complexity fitting needs equally sized, non-empty input lists.',
+      );
+    }
+    if (timesMs.any((time) => !time.isFinite || time < 0) ||
+        ns.any((n) => n < 1)) {
+      throw ArgumentError(
+        'Complexity fitting requires positive n and finite non-negative timings.',
+      );
+    }
 
     FitResult? best;
 
@@ -56,14 +65,27 @@ class ComplexityFitter {
       }
     }
 
+    if (ns.toSet().length < 3 ||
+        timesMs.every((time) => time == timesMs.first)) {
+      return FitResult(
+        complexityClass: best!.complexityClass,
+        // R² is undefined when all observations are identical. Preserve the
+        // conventional constant-curve score, but mark the classification as
+        // unclear because these timings cannot distinguish complexity.
+        r2: best.r2,
+        constant: best.constant,
+        isClear: false,
+      );
+    }
     return best!;
   }
 
-  FitResult _fitClass(
-    ComplexityClass cls,
-    List<int> ns,
-    List<double> timesMs,
-  ) {
+  /// Extrapolates the time in milliseconds for a given n using the fit result.
+  double extrapolate(FitResult fit, int n) {
+    return fit.constant * _f(fit.complexityClass, n);
+  }
+
+  FitResult _fitClass(ComplexityClass cls, List<int> ns, List<double> timesMs) {
     // Compute f(n) for each data point
     final fs = ns.map((n) => _f(cls, n)).toList();
 
@@ -75,7 +97,10 @@ class ComplexityFitter {
       den += fs[i] * fs[i];
     }
 
-    final c = den == 0 ? 0.0 : num / den;
+    final c =
+        (den == 0 || den.isNaN || den.isInfinite || num.isNaN || num.isInfinite)
+        ? 0.0
+        : num / den;
 
     // Compute R²
     final tMean = timesMs.reduce((a, b) => a + b) / timesMs.length;
@@ -84,10 +109,19 @@ class ComplexityFitter {
     for (int i = 0; i < ns.length; i++) {
       final predicted = c * fs[i];
       ssTot += (timesMs[i] - tMean) * (timesMs[i] - tMean);
-      ssRes += (timesMs[i] - predicted) * (timesMs[i] - predicted);
+      if (predicted.isNaN || predicted.isInfinite) {
+        ssRes +=
+            double.maxFinite /
+            2; // heavily penalize invalid predictions (like O(2^n) overflowing)
+      } else {
+        ssRes += (timesMs[i] - predicted) * (timesMs[i] - predicted);
+      }
     }
 
-    final r2 = ssTot == 0 ? 1.0 : 1.0 - (ssRes / ssTot);
+    double r2 = ssTot == 0 ? 1.0 : 1.0 - (ssRes / ssTot);
+    if (r2.isNaN || r2.isInfinite) {
+      r2 = 0.0;
+    }
 
     return FitResult(
       complexityClass: cls,

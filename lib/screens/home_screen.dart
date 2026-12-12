@@ -47,32 +47,56 @@ class HomeScreen extends StatelessWidget {
           ),
         ],
       ),
-      body: Row(
-        children: [
-          // Left Panel: Input
-          const Expanded(
-            flex: 4,
-            child: EditorPanel(),
-          ).animate().fadeIn(duration: 500.ms).slideX(begin: -0.02),
-          const VerticalDivider(width: 1, color: Colors.white12),
-          // Right Panels: Results (Top) and Diagnostics (Bottom)
-          Expanded(
-            flex: 5,
-            child: Column(
-              children: [
-                const Expanded(
-                  flex: 1,
-                  child: ResultsPanel(),
-                ),
-                const Divider(height: 1, color: Colors.white12),
-                const Expanded(
-                  flex: 1,
-                  child: DiagnosticsPanel(),
-                ),
-              ],
-            ),
-          ).animate().fadeIn(duration: 500.ms, delay: 200.ms).slideX(begin: 0.02),
-        ],
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth < 900) {
+            return DefaultTabController(
+              length: 3,
+              child: Column(
+                children: [
+                  const TabBar(
+                    tabs: [
+                      Tab(text: 'Editor'),
+                      Tab(text: 'Results'),
+                      Tab(text: 'Diagnostics'),
+                    ],
+                  ),
+                  Expanded(
+                    child: TabBarView(
+                      children: [
+                        const EditorPanel(),
+                        const ResultsPanel(),
+                        const DiagnosticsPanel(),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }
+          return Row(
+            children: [
+              const Expanded(
+                flex: 4,
+                child: EditorPanel(),
+              ).animate().fadeIn(duration: 500.ms).slideX(begin: -0.02),
+              const VerticalDivider(width: 1, color: Colors.white12),
+              Expanded(
+                    flex: 5,
+                    child: Column(
+                      children: [
+                        const Expanded(flex: 1, child: ResultsPanel()),
+                        const Divider(height: 1, color: Colors.white12),
+                        const Expanded(flex: 1, child: DiagnosticsPanel()),
+                      ],
+                    ),
+                  )
+                  .animate()
+                  .fadeIn(duration: 500.ms, delay: 200.ms)
+                  .slideX(begin: 0.02),
+            ],
+          );
+        },
       ),
     );
   }
